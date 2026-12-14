@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -311,6 +312,71 @@ class FixtureShapeTests(unittest.TestCase):
             pay2 = json.loads(r2.stdout)
             self.assertEqual(pay2["coverage"], "0.3636")
             self.assertEqual(pay2["whole_export_coverage"], "0.0154")
+
+
+class CandidateModeNoPercentageTests(unittest.TestCase):
+    """O5: without an agents file, candidate mode must never print a percentage."""
+
+    FIXTURE = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+    AGENTS_YML = REPO / "tests" / "fixtures" / "t1_shape" / "agents.yml"
+    PCT = re.compile(r"\d+\s*%")
+
+    def run_cli(self, out, agents=None, extra=()):
+        env = dict(os.environ, PYTHONPATH=str(SRC))
+        args = [PY, "-m", "whodid", "analyze", str(self.FIXTURE), "--out", str(out)]
+        if agents:
+            args[5:5] = ["--agents", str(agents)]
+        args += list(extra)
+        return subprocess.run(args, capture_output=True, text=True, env=env,
+                              cwd=str(REPO), timeout=300)
+
+    @staticmethod
+    def visible_html(html: str) -> str:
+        return re.sub(r"<style.*?</style>", "", html, flags=re.S)
+
+    def test_candidate_mode_has_no_percentage(self):
+        self.assertTrue(self.FIXTURE.exists(), "committed fixture is required")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            r = self.run_cli(out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertEqual(payload["mode"], "candidate")
+            self.assertIsNone(payload["coverage"])
+            self.assertFalse(payload["named_coverage_available"])
+
+            coverage = json.loads((out / "coverage.json").read_text(encoding="utf-8"))
+            self.assertIn("data_events", coverage, "coverage.json must be the candidate run's")
+            self.assertEqual(coverage["management_events"]["count"], 519)
+
+            attribution = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(attribution["mode"], "candidate")
+            self.assertFalse(attribution["named_coverage_available"])
+            self.assertIsNone(attribution["coverage"])
+
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("not computable", md.lower())
+            self.assertIsNone(self.PCT.search(md), "candidate markdown must print no percentage")
+            self.assertNotIn("Scoped:", md)
+
+            html = self.visible_html((out / "report.html").read_text(encoding="utf-8"))
+            self.assertIn("not computable", html.lower())
+            self.assertIsNone(self.PCT.search(html), "candidate HTML must print no percentage")
+            self.assertNotIn("Scoped:", html)
+
+    def test_with_agents_shows_a_percentage(self):
+        """Positive control: the same fixture with agents does print one."""
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            r = self.run_cli(out, agents=self.AGENTS_YML, extra=("--exclude-plumbing",))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertEqual(payload["mode"], "named")
+            self.assertIsNotNone(payload["coverage"])
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIsNotNone(self.PCT.search(md), "positive control must show a percentage")
+            self.assertIn("Scoped:", md)
+
 
 if __name__ == "__main__":
     unittest.main()
