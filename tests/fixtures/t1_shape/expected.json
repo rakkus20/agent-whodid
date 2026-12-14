@@ -1,0 +1,23 @@
+{
+  "exclude_roles": [
+    "PlatformHeartbeat",
+    "PlatformLogs"
+  ],
+  "note": "Synthetic T1-shape fixture. Counts mirror the 13 Dec 2026 real export; names are fake.",
+  "plumbing": {
+    "coverage": "0.3810",
+    "excluded_non_human_mutating": 498,
+    "in_scope": 21
+  },
+  "roles": {
+    "coverage": "0.3636",
+    "excluded_non_human_mutating": 497,
+    "in_scope": 22
+  },
+  "total_records": 2019,
+  "whole_export": {
+    "attributed": 8,
+    "coverage": "0.0154",
+    "non_human_mutating": 519
+  }
+}

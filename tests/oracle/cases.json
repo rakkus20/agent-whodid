@@ -1,0 +1,51 @@
+{
+  "note": "Hand-computed oracle. Written from the rules, not produced by gen.py. Do not regenerate.",
+  "cases": [
+    {
+      "name": "three events, one unlisted role",
+      "agents": ["agent-alpha"],
+      "events": [
+        {"id": "a1", "role": "agent-alpha", "session": "s1", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:00:00Z"},
+        {"id": "a2", "role": "agent-alpha", "session": "s2", "source": "ec2.amazonaws.com", "name": "RunInstances", "class": "create", "t": "2026-11-01T00:05:00Z"},
+        {"id": "a3", "role": "shared-ops", "session": "s9", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:10:00Z"}
+      ],
+      "expect": {"non_human": 3, "attributed": 2, "reasons": {"shared_role": 1}}
+    },
+    {
+      "name": "fan-out exactly 60 seconds",
+      "agents": ["agent-alpha"],
+      "events": [
+        {"id": "b1", "role": "agent-alpha", "session": "s1", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:00:00Z"},
+        {"id": "b2", "role": "agent-alpha", "session": "s2", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:01:00Z"}
+      ],
+      "expect": {"non_human": 2, "attributed": 0, "reasons": {"shared_session": 2}}
+    },
+    {
+      "name": "fan-out 61 seconds apart",
+      "agents": ["agent-alpha"],
+      "events": [
+        {"id": "c1", "role": "agent-alpha", "session": "s1", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:00:00Z"},
+        {"id": "c2", "role": "agent-alpha", "session": "s2", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:01:01Z"}
+      ],
+      "expect": {"non_human": 2, "attributed": 2, "reasons": {}}
+    },
+    {
+      "name": "service-linked and no-session principals are never attributed",
+      "agents": ["agent-alpha"],
+      "events": [
+        {"id": "d1", "service": true, "source": "elasticloadbalancing.amazonaws.com", "name": "CreateLoadBalancer", "class": "create", "t": "2026-11-01T00:00:00Z"},
+        {"id": "d2", "role": "agent-alpha", "session": "", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:05:00Z"}
+      ],
+      "expect": {"non_human": 2, "attributed": 0, "reasons": {"service_linked": 1, "no_session": 1}}
+    },
+    {
+      "name": "human SSO principal is outside the denominator",
+      "agents": ["agent-alpha"],
+      "events": [
+        {"id": "e1", "human": true, "source": "s3.amazonaws.com", "name": "DeleteObject", "class": "delete", "t": "2026-11-01T00:00:00Z"},
+        {"id": "e2", "role": "agent-alpha", "session": "s1", "source": "s3.amazonaws.com", "name": "PutObject", "class": "create", "t": "2026-11-01T00:05:00Z"}
+      ],
+      "expect": {"non_human": 1, "attributed": 1, "reasons": {}}
+    }
+  ]
+}

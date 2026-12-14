@@ -1,0 +1,493 @@
+"""Report rendering: report.md and a single-file report.html with no external assets."""
+
+from __future__ import annotations
+
+import html as _html
+from collections import Counter
+from pathlib import Path
+
+
+def _pct(n: int, d: int) -> str:
+    return "%.2f%%" % (100.0 * n / d) if d else "0.00%"
+
+
+def build(attribution: dict, coverage: dict, events: list, scope: dict | None = None) -> dict:
+    reasons = attribution.get("reasons_by_event") or {}
+    by_role: dict = {}
+    destructive = []
+    perms = []
+    for e in events:
+        if not e["is_mutating"] or e["error_code"]:
+            continue
+        p = e["principal"]
+        if p["is_human"]:
+            continue
+        role = p["role_name"] or p["type"]
+        rec = by_role.setdefault(role, {"role": role, "events": 0, "attributed": 0,
+                                        "top_events": Counter()})
+        rec["events"] += 1
+        rec["top_events"][e["event_name"]] += 1
+        reason = reasons.get(e["event_id"], "unknown")
+        if reason == "attributed":
+            rec["attributed"] += 1
+        if e["mutation_class"] == "delete" and reason != "attributed":
+            destructive.append(e)
+        if e["mutation_class"] == "permission":
+            perms.append(e)
+
+    for r in by_role.values():
+        r["top_events"] = r["top_events"].most_common(3)
+    shared = [r for r in by_role.values() if r["attributed"] == 0]
+    shared.sort(key=lambda r: -r["events"])
+
+    findings = []
+    named_mode = attribution.get("named_coverage_available", attribution.get("mode") == "named")
+    if not named_mode:
+        # In candidate mode every role is a candidate, so "shared role" percentages
+        # would be meaningless. Report the shape of the data instead.
+        findings.append({
+            "title": f"{len(by_role)} distinct non-human roles appear in this export",
+            "detail": "Named coverage is not computable without an `agents.yml`. The roles below are the "
+                      "candidates; supplying the agent role names converts this into a real number.",
+            "evidence": ", ".join(f"{r['role']} ({r['events']})" for r in
+                                  sorted(by_role.values(), key=lambda r: -r["events"])[:5]),
+        })
+    if not named_mode:
+        shared = []
+    if shared:
+        top = shared[0]
+        top_names = ", ".join(f"{name} ({n})" for name, n in top.get("top_events", []))
+        display_role = "unidentified principal" if top["role"] == "unknown" else top["role"]
+        findings.append({
+            "title": f"A single role carries {_pct(top['events'], attribution['non_human_mutating'])} "
+                     f"of in-scope non-human mutations with no named attribution",
+            "detail": f"`{display_role}` made {top['events']} in-scope mutating calls and none could be "
+                      f"tied to one agent. Top events: {top_names}. If these are platform plumbing "
+                      f"(heartbeats, log-stream creation), the role is shared infrastructure, not an "
+                      f"agent role; separate it or exclude it explicitly." if top["role"] != "unknown" else
+                      f"Unidentified principals made {top['events']} in-scope mutating calls. "
+                      f"Top events: {top_names}. This is a fallback label, not a role name; do not "
+                      f"try to exclude it by role.",
+            "evidence": f"{top['role']}: {top['events']} events; {top_names}",
+        })
+    if destructive and named_mode:
+        roles_involved = sorted({(e["principal"]["role_name"] or e["principal"]["type"])
+                                 for e in destructive})
+        role_list = ", ".join(roles_involved[:5])
+        findings.append({
+            "title": f"{len(destructive)} destructive actions ran under roles not listed in agents.yml",
+            "detail": ("Delete/Terminate calls came through sessions that role/session attribution "
+                       "cannot tie to one named agent. Roles involved: "
+                       + role_list + ". If those roles include your own test kit, the finding is "
+                       "about the test, not about the account."),
+            "evidence": ", ".join(f"{e['event_name']} ({e['principal']['role_name'] or e['principal']['type']})"
+                                  for e in destructive[:5]),
+        })
+    if perms:
+        findings.append({
+            "title": f"{len(perms)} non-human IAM/permission changes",
+            "detail": "Permission changes by non-human principals are the highest-blast-radius category "
+                      "and the first place to require a per-agent role.",
+            "evidence": ", ".join(sorted({e["event_name"] for e in perms})[:5]),
+        })
+    while len(findings) < 3:
+        findings.append({
+            "title": "No additional finding in this export",
+            "detail": ("The remaining categories were clean or out of scope for this export "
+                       f"({coverage.get('window', {}).get('from', '?')[:10]} to {coverage.get('window', {}).get('to', '?')[:10]})."),
+            "evidence": "n/a",
+        })
+
+    return {
+        "scope": scope,
+        "attribution": attribution,
+        "coverage": coverage,
+        "findings": findings[:3],
+        "by_role": sorted(by_role.values(), key=lambda r: -r["events"]),
+        "destructive_unattributed": len(destructive),
+        "permission_changes": len(perms),
+    }
+
+
+def _scope_md(sc: dict, named: bool = True) -> list:
+    """Scope block. Percentages only in named mode; counts always."""
+    we, ins = sc.get("whole_export", {}), sc.get("in_scope", {})
+    by_role = sc.get("excluded_by_role") or {}
+    by_event = sc.get("excluded_by_event") or {}
+    w, i = we.get("non_human_mutating", 0), ins.get("non_human_mutating", 0)
+    out = ["## Scope", ""]
+    a = ins.get("attributed", 0)
+    out.append("Scope is **explicit and recorded**. Nothing was filtered silently.")
+    if not named:
+        out.append("> **SCOPED RUN.** Counts below are scoped. No percentage is shown in candidate mode.")
+        out.append("")
+    out.append("")
+    rows = [f"All non-human mutating events (whole export) | {w}",
+            f"Excluded by scope (non-human mutating) | {sc.get('excluded_non_human_mutating', w - i)}",
+            f"**In scope** | **{i}**",
+            f"In-scope mutating records (all principals) | {ins.get('total_mutating', 'n/a')}",
+            f"Whole-export mutating records (all principals) | {we.get('total_mutating', 'n/a')}",
+            f"Attributed to a named agent | {a if named else 'n/a'}"]
+    if named:
+        rows.append(f"**Scoped coverage** | **{a} of {i} = {_pct(a, i)}**")
+        rows.append(f"Whole-export coverage (for comparison) | {_pct(we.get('attributed', 0), w)}")
+    else:
+        rows.append("Scoped coverage | not computable in candidate mode")
+        rows.append("Whole-export coverage | not computable in candidate mode")
+    rows.append(f"Records excluded, all event types | {sc.get('excluded_events', 0)}")
+    if sc.get("excluded_events", 0) != sc.get("excluded_non_human_mutating", 0):
+        rows.append("Why the two exclusion counts differ | records include reads/errors; only non-human mutating events move the denominator")
+    out += ["| Measure | Value |", "|---|---:|"] + [f"| {r} |" for r in rows] + [""]
+    if by_role:
+        out.append("**Excluded by role:** " + ", ".join(
+            f"`{r}` ({v.get('records', v)} records, {v.get('non_human_mutating_removed', '?')} non-human mutating)"
+            if isinstance(v, dict) else f"`{r}` ({v})" for r, v in
+            sorted(by_role.items(), key=lambda kv: -(kv[1].get('records', 0) if isinstance(kv[1], dict) else kv[1]))))
+        out.append("")
+    if by_event:
+        out.append("**Excluded by event:** " + ", ".join(
+            f"`{e}` ({v.get('records', v)} records, {v.get('non_human_mutating_removed', '?')} non-human mutating)"
+            if isinstance(v, dict) else f"`{e}` ({v})" for e, v in
+            sorted(by_event.items(), key=lambda kv: -(kv[1].get('records', 0) if isinstance(kv[1], dict) else kv[1]))))
+        out.append("")
+    for wmsg in sc.get("warnings") or []:
+        out.append(f"- **Scope warning:** {wmsg}")
+    if sc.get("warnings"):
+        out.append("")
+    if sc.get("exclude_plumbing"):
+        out.append("**Plumbing list applied** (conservative control-plane keep-alives and log config; "
+                   "not a read-only filter): " + ", ".join(f"`{e}`" for e in sc.get("plumbing_list", [])))
+        out.append("")
+        out.append("Scope also narrows the findings: a destructive or permission event excluded by "
+                   "scope will not appear in the scoped findings. The scope warnings name any such "
+                   "events in the excluded set, so they are not silent.")
+        out.append("")
+    return out
+
+
+def _scope_html(sc: dict, named: bool = True) -> str:
+    we, ins = sc.get("whole_export", {}), sc.get("in_scope", {})
+    by_role = sc.get("excluded_by_role") or {}
+    by_event = sc.get("excluded_by_event") or {}
+    esc = _html.escape
+    w, i = we.get("non_human_mutating", 0), ins.get("non_human_mutating", 0)
+    a = ins.get("attributed", 0)
+    def row(label, value, bold=False):
+        t = f"<b>{esc(str(value))}</b>" if bold else esc(str(value))
+        l = f"<b>{esc(label)}</b>" if bold else esc(label)
+        return f"<tr><td>{l}</td><td>{t}</td></tr>"
+    body = (row("All non-human mutating events (whole export)", w)
+            + row("Excluded by scope (non-human mutating)", sc.get("excluded_non_human_mutating", w - i))
+            + row("In scope", i, True)
+            + row("In-scope mutating records (all principals)", ins.get("total_mutating", "n/a"))
+            + row("Whole-export mutating records (all principals)", we.get("total_mutating", "n/a"))
+            + row("Attributed to a named agent", a if named else "n/a"))
+    if named:
+        body += row("Scoped coverage", f"{a} of {i} = {_pct(a, i)}", True)
+        body += row("Whole-export coverage (for comparison)", _pct(we.get("attributed", 0), w))
+    else:
+        body += row("Scoped coverage", "not computable in candidate mode")
+        body += row("Whole-export coverage", "not computable in candidate mode")
+    body += row("Records excluded, all event types", sc.get("excluded_events", 0))
+    if sc.get("excluded_events", 0) != sc.get("excluded_non_human_mutating", 0):
+        body += row("Why the two exclusion counts differ",
+                    "records include reads/errors; only non-human mutating events move the denominator")
+    detail = "".join(
+        f"<tr><td>{esc('role: ' + r if k == 'role' else 'event: ' + r)}</td>"
+        f"<td>{v.get('records', v) if isinstance(v, dict) else v}</td>"
+        f"<td>{v.get('non_human_mutating_removed', '?') if isinstance(v, dict) else '?'}</td></tr>"
+        for k, items in (("role", by_role), ("event", by_event)) for r, v in items.items())
+    detail_table = (f"<table><thead><tr><th>Excluded</th><th>Records</th><th>Non-human mutating</th>"
+                    f"</tr></thead><tbody>{detail}</tbody></table>" if detail else "")
+    warns = "".join(f"<li><b>Scope warning:</b> {esc(x)}</li>" for x in (sc.get("warnings") or []))
+    warn_block = f"<ul>{warns}</ul>" if warns else ""
+    plumbing = ""
+    if sc.get("exclude_plumbing"):
+        plumbing = ("<p><b>Plumbing list applied</b> (control-plane keep-alives and log config, not a "
+                    "read-only filter): " + ", ".join(esc(e) for e in sc.get("plumbing_list", []))
+                    + ". Scope also narrows the findings: a destructive or permission event excluded "
+                      "by scope will not appear in the scoped findings. The scope warnings name such "
+                      "events in the excluded set.</p>")
+    return f"""
+<h2>Scope</h2>
+<p>Scope is <b>explicit and recorded</b>. Nothing was filtered silently.</p>
+<table><thead><tr><th>Measure</th><th>Value</th></tr></thead><tbody>{body}</tbody></table>
+{detail_table}
+{warn_block}
+{plumbing}
+"""
+
+def render_md(ctx: dict) -> str:
+    a = ctx["attribution"]
+    cov = ctx["coverage"]
+    named = a.get("named_coverage_available", a.get("mode") == "named")
+    sc = ctx.get("scope")
+    lines = [
+        "# whodid report",
+        "",
+        "## The number",
+        "",
+    ]
+    if named:
+        if sc:
+            we = sc.get("whole_export", {})
+            w = we.get("non_human_mutating", 0)
+            i = a["non_human_mutating"]
+            lines += [
+                "> **SCOPED RUN.** The headline is scoped. The whole-export number is shown beside it.",
+                "",
+                f"**Scoped: {a['attributed_to_named_agent']} of {i} = {float(a['coverage']):.2%}.** "
+                f"Whole export: {we.get('attributed', 0)} of {w} = "
+                f"{float(we.get('coverage') or 0):.2%}.",
+                "",
+                f"*Scoped run: the denominator is the {i} in-scope non-human mutating events. "
+                f"{max(0, w - i)} of the whole export's {w} non-human mutating events were excluded.*",
+                "",
+                f"*Attribution by role and session. {a.get('candidate_role_count', 0)} role(s) in this "
+                f"export were not listed in `agents.yml` and cannot be attributed by name.*",
+                "",
+            ]
+        else:
+            lines += [
+                f"**{float(a['coverage']):.2%}** of mutating non-human management events were traceable "
+                f"to one named agent ({a['attributed_to_named_agent']} of {a['non_human_mutating']}).",
+                "",
+                f"*Attribution by role and session. {a.get('candidate_role_count', 0)} role(s) in this "
+                f"export were not listed in `agents.yml` and cannot be attributed by name.*",
+                "",
+                "*The denominator is all non-human mutating management events in this export, not only "
+                "the roles listed in `agents.yml`.*",
+                "",
+            ]
+    else:
+        lines += [
+            "**Named coverage: not computable.** No `agents.yml` was supplied, so there is no agent list "
+            "to attribute against. This report does not print a percentage, because a percentage here "
+            "would be a guess wearing a number.",
+            "",
+            f"- Non-human management mutations in scope: **{a['non_human_mutating']}**",
+            f"- Distinct non-human roles seen: **{a.get('candidate_role_count', 0)}**",
+            "- Supply `agents.yml` listing your agent role names to get a named number.",
+            "",
+        ]
+    sc = ctx.get("scope")
+    if sc:
+        lines += _scope_md(sc, named)
+    warns = list(cov.get("warnings") or [])
+    if (a.get("reason_counts") or {}).get("shared_session"):
+        warns.append(f"{a['reason_counts']['shared_session']} event(s) could not be separated because "
+                     "sibling sessions looked identical inside the 60-second window - fan-out is a "
+                     "heuristic, not a proof")
+    if a.get("unused_agent_roles"):
+        warns.append("listed in agents.yml but absent from this export: "
+                     + ", ".join(a["unused_agent_roles"]))
+    if warns:
+        lines += ["## Warnings", ""] + [f"- {w}" for w in warns] + [""]
+
+    lines += ["## What this export cannot show", ""]
+    for lim in cov.get("limitations", []):
+        lines.append(f"- {lim}")
+    complete = cov.get("management_events", {}).get("complete")
+    if complete is False:
+        lines.append("- **Partial regions:** not every region in use was exported, so management events are incomplete.")
+    elif complete is None:
+        lines.append("- **Region coverage unverified:** no `meta.json` was supplied, so partial regions cannot be detected.")
+    de = cov.get("data_events") or {}
+    if not de.get("present"):
+        lines.append(f"- **Data events:** none present ({de.get('note', 'not logged')}).")
+    window = cov.get("window") or {}
+    if window.get("from") or window.get("to"):
+        lines.append(f"- **Window:** {str(window.get('from','?'))[:10]} to {str(window.get('to','?'))[:10]}.")
+    regions = cov.get("regions") or []
+    if regions:
+        lines.append(f"- **Regions in export:** {', '.join(regions)}.")
+    if cov.get("excluded_error_events"):
+        lines.append(f"- **Excluded error events:** {cov['excluded_error_events']} (counted separately, not mutating).")
+    lines.append("")
+
+    lines += ["## Findings", ""]
+    for i, f in enumerate(ctx["findings"], 1):
+        lines += [f"### {i}. {f['title']}", "", f["detail"], "", f"*Evidence:* {f['evidence']}", ""]
+
+    attr_header = "Named attributed" if named else "Named attributed (n/a)"
+    lines += ["## Attribution by role", "", f"| Role | Mutating events | {attr_header} |", "|---|---:|---:|"]
+    for r in ctx["by_role"]:
+        val = r["attributed"] if named else "n/a"
+        lines.append(f"| `{r['role']}` | {r['events']} | {val} |")
+    lines.append("")
+
+    lines += ["## Why events were not attributed", "", "| Reason | Events |", "|---|---:|"]
+    for k, v in a["reason_counts"].items():
+        if v:
+            lines.append(f"| `{k}` | {v} |")
+    lines.append("")
+
+    lines += ["## How to fix attribution", "",
+              "1. **One role per agent.** `agent-alpha` gets its own IAM role, not a shared operations role.",
+              "2. **One session name per run.** Use a meaningful session name; never reuse a pooled session.",
+              "3. **No shared roles for agents.** If humans and agents share a role, the log cannot separate them.",
+              "4. **Enable data events** for the services that matter (S3, DynamoDB, Lambda) on a trail.",
+              "5. **Re-run this tool monthly.** The number should rise as identity hygiene improves.", ""]
+
+    lines += ["## Limits", "",
+              "- This is a **factual analysis**, not an audit opinion.",
+              "- It reads only what the export contains. Events never logged cannot be analysed.",
+              "- Coverage is arithmetic over the records supplied; it is not a safety or compliance claim.", ""]
+    return "\n".join(lines)
+
+
+def render_html(ctx: dict) -> str:
+    a = ctx["attribution"]
+    cov = ctx["coverage"]
+    esc = _html.escape
+
+    def rows(items, cols):
+        out = []
+        for it in items:
+            out.append("<tr>" + "".join(f"<td>{esc(str(it[c]))}</td>" for c in cols) + "</tr>")
+        return "".join(out)
+
+    findings_html = "".join(
+        f'<section class="finding"><h3>{i}. {esc(f["title"])}</h3>'
+        f'<p>{esc(f["detail"])}</p><p class="ev"><b>Evidence:</b> {esc(f["evidence"])}</p></section>'
+        for i, f in enumerate(ctx["findings"], 1)
+    )
+    limits = "".join(f"<li>{esc(x)}</li>" for x in cov.get("limitations", []))
+    complete = cov.get("management_events", {}).get("complete")
+    if complete is False:
+        limits += "<li><b>Partial regions:</b> management events are incomplete.</li>"
+    elif complete is None:
+        limits += "<li><b>Region coverage unverified:</b> no meta.json was supplied, so partial regions cannot be detected.</li>"
+    de = cov.get("data_events") or {}
+    if not de.get("present"):
+        limits += f"<li><b>Data events:</b> none present ({esc(de.get('note','not logged'))}).</li>"
+    window = cov.get("window") or {}
+    if window.get("from") or window.get("to"):
+        limits += f"<li><b>Window:</b> {esc(str(window.get('from','?'))[:10])} to {esc(str(window.get('to','?'))[:10])}.</li>"
+    regions = cov.get("regions") or []
+    if regions:
+        limits += f"<li><b>Regions in export:</b> {esc(', '.join(regions))}.</li>"
+    if cov.get("excluded_error_events"):
+        limits += f"<li><b>Excluded error events:</b> {cov['excluded_error_events']} (counted separately, not mutating).</li>"
+
+    warns = list(cov.get("warnings") or [])
+    if a.get("unused_agent_roles"):
+        warns.append("listed in agents.yml but absent from this export: " + ", ".join(a["unused_agent_roles"]))
+    warnings_html = ("".join(f"<li>{esc(w)}</li>" for w in warns)
+                     if warns else "<li>None.</li>")
+
+    named = a.get("named_coverage_available", a.get("mode") == "named")
+    sc_h = ctx.get("scope")
+    if named and sc_h:
+        we = sc_h.get("whole_export", {})
+        w = we.get("non_human_mutating", 0)
+        i = a["non_human_mutating"]
+        number_block = (
+            '<p class="scope-badge">SCOPED RUN</p>'
+            f'<p class="big">{float(a["coverage"]):.2%} <span class="scope-word">scoped</span></p>'
+            f'<p class="sub"><b>Scoped: {a["attributed_to_named_agent"]} of {i} = '
+            f'{float(a["coverage"]):.2%}.</b><br><b>Whole export: {we.get("attributed", 0)} of {w} = '
+            f'{float(we.get("coverage") or 0):.2%}.</b></p>'
+            f'<p class="sub">Scoped run: the denominator is the {i} in-scope non-human mutating events. '
+            f'{max(0, w - i)} of the whole export\'s {w} non-human mutating events were excluded.</p>')
+    elif named:
+        number_block = (
+            f'<p class="big">{float(a["coverage"]):.2%}</p>'
+            f'<p class="sub">of mutating non-human management events traceable to one named agent'
+            f' &mdash; {a["attributed_to_named_agent"]} of {a["non_human_mutating"]}.'
+            f' The denominator is all non-human mutating management events in this export, not only the roles in agents.yml.</p>')
+    else:
+        badge = '<p class="scope-badge">SCOPED CANDIDATE</p>' if sc_h else ""
+        number_block = (
+            badge +
+            '<p class="big">not computable</p>'
+            f'<p class="sub">Named coverage requires an <code>agents.yml</code> listing your agent roles.'
+            f' Non-human management mutations in scope: <b>{a["non_human_mutating"]}</b>,'
+            f' across <b>{a.get("candidate_role_count", 0)}</b> distinct roles.'
+            ' No percentage is shown because none would be meaningful.</p>')
+
+    scope_block = _scope_html(ctx["scope"], named) if sc_h else ""
+    mode_banner = ("" if a["mode"] == "named" else
+                   '<p class="warn">Candidate mode: no <code>agents.yml</code>. No named coverage is computed. The roles below are candidates; supply an agent list to turn this into a named number.</p>')
+    role_header = "Named attributed" if named else "Named attributed (n/a)"
+    role_rows = "".join(
+        f"<tr><td><code>{esc(r['role'])}</code></td><td>{r['events']}</td>"
+        f"<td>{r['attributed'] if named else 'n/a'}</td></tr>"
+        for r in ctx['by_role']
+    )
+
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>whodid report</title>
+<style>
+:root{{--ink:#111;--mute:#666;--line:#e3e3e3;--warn:#b45309}}
+*{{box-sizing:border-box}}body{{margin:0;font:16px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#fff}}
+main{{max-width:860px;margin:0 auto;padding:40px 24px 80px}}
+h1{{font-size:26px;margin:0 0 4px}}h2{{font-size:19px;margin:34px 0 10px;border-top:1px solid var(--line);padding-top:22px}}
+h3{{font-size:16px;margin:18px 0 6px}}
+.big{{font-size:52px;font-weight:700;letter-spacing:-1px;margin:6px 0 2px}}
+.sub{{color:var(--mute);margin:0 0 16px}}
+.warn{{background:#fff7ed;border-left:4px solid var(--warn);padding:10px 14px;margin:16px 0}}
+.scope-badge{{display:inline-block;background:#7c2d12;color:#fff;font-size:12px;font-weight:700;letter-spacing:.08em;padding:3px 8px;border-radius:3px;margin:8px 0 2px}}
+.scope-word{{font-size:18px;font-weight:600;letter-spacing:0;color:#7c2d12}}
+table{{border-collapse:collapse;width:100%;font-size:14px}}
+th,td{{text-align:left;border-bottom:1px solid var(--line);padding:7px 8px}}
+td:last-child,th:last-child{{text-align:right}}
+code{{background:#f5f5f5;padding:1px 5px;border-radius:3px;font-size:13px}}
+.finding{{border-left:3px solid #111;padding-left:14px;margin:18px 0}}
+.ev{{color:var(--mute);font-size:14px}}
+ol li,ul li{{margin:5px 0}}
+footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:14px}}
+</style></head><body><main>
+<h1>Which of my AWS changes can I trace to a named AI agent?</h1>
+<p class="sub">Read-only analysis of a CloudTrail export. No live AWS calls, no network, no credentials.</p>
+{mode_banner}
+<h2>The number</h2>
+{number_block}
+
+<h2>Warnings</h2>
+<ul>{warnings_html}</ul>
+
+{scope_block}
+<h2>What this export cannot show</h2>
+<ul>{limits}</ul>
+
+<h2>Findings</h2>
+{findings_html}
+
+<h2>Attribution by role</h2>
+<table><thead><tr><th>Role</th><th>Mutating</th><th>{role_header}</th></tr></thead><tbody>
+{role_rows}
+</tbody></table>
+
+<h2>Why events were not attributed</h2>
+<table><thead><tr><th>Reason</th><th>Events</th></tr></thead><tbody>
+{''.join(f"<tr><td><code>{esc(k)}</code></td><td>{v}</td></tr>" for k,v in a['reason_counts'].items() if v)}
+</tbody></table>
+
+<h2>How to fix attribution</h2>
+<ol>
+<li><b>One role per agent.</b> Give <code>agent-alpha</code> its own IAM role, not a shared operations role.</li>
+<li><b>One session name per run.</b> Never reuse a pooled session.</li>
+<li><b>No shared roles for agents.</b> If humans and agents share a role, the log cannot separate them.</li>
+<li><b>Enable data events</b> for S3, DynamoDB and Lambda on a trail.</li>
+<li><b>Re-run monthly.</b> The number should rise as hygiene improves.</li>
+</ol>
+
+<footer>
+This is a factual analysis, not an audit opinion. It reads only what the export contains;
+events never logged cannot be analysed. Coverage is arithmetic over the supplied records —
+not a safety or compliance claim.
+</footer>
+</main></body></html>
+"""
+
+
+def write(out_dir, ctx: dict) -> dict:
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    md = render_md(ctx)
+    (out / "report.md").write_text(md, encoding="utf-8", newline="\n")
+    (out / "report.html").write_text(render_html(ctx), encoding="utf-8", newline="\n")
+    return {"report_md": str(out / "report.md"), "report_html": str(out / "report.html"), "markdown": md}

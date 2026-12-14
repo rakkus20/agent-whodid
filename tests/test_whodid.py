@@ -1,0 +1,261 @@
+"""Tests for the whodid core: generator, parser, attribution, report, CLI.
+
+Run:  python -m unittest tests.test_whodid -v
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+SRC = REPO / "src"
+sys.path.insert(0, str(SRC))
+
+from whodid import attribution as attr  # noqa: E402
+from whodid import gen as generator  # noqa: E402
+from whodid import parse as parser  # noqa: E402
+
+PY = sys.executable
+
+
+def _ev(role, session, when, source, name, mclass, human=False, ptype="AssumedRole"):
+    if human:
+        ident = {"type": "AssumedRole",
+                 "arn": f"arn:aws:sts::1:assumed-role/AWSReservedSSO_Admin/{session}",
+                 "sessionContext": {"sessionIssuer": {"userName": "AWSReservedSSO_Admin"}}}
+    else:
+        ident = {"type": ptype,
+                 "arn": f"arn:aws:sts::1:assumed-role/{role}/{session}",
+                 "accessKeyId": "ASIAEXAMPLEKEY12345",
+                 "sessionContext": {"sessionIssuer": {"userName": role}}}
+    return {
+        "eventID": f"{role}-{session}-{when}-{name}",
+        "eventTime": when,
+        "eventSource": source,
+        "eventName": name,
+        "awsRegion": "us-east-1",
+        "recipientAccountId": "1",
+        "userIdentity": ident,
+        "readOnly": mclass is None,
+        "mutationClass": mclass or "",
+    }
+
+
+class GeneratorTests(unittest.TestCase):
+    def test_deterministic_same_seed_same_bytes(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            generator.write(a, "shared-role", 11)
+            generator.write(b, "shared-role", 11)
+            self.assertEqual((Path(a) / "trail.json").read_bytes(), (Path(b) / "trail.json").read_bytes())
+            self.assertEqual((Path(a) / "truth.json").read_bytes(), (Path(b) / "truth.json").read_bytes())
+
+    def test_different_seed_differs(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            generator.write(a, "clean", 1)
+            generator.write(b, "clean", 2)
+            self.assertNotEqual((Path(a) / "trail.json").read_bytes(), (Path(b) / "trail.json").read_bytes())
+
+    def test_computed_coverage_equals_truth_for_every_scenario(self):
+        for scenario in generator.SCENARIOS:
+            with self.subTest(scenario=scenario):
+                bundle = generator.generate(scenario, 7)
+                parsed = parser.normalise(bundle["records"], bundle["meta"])
+                got = attr.compute(parsed["events"], bundle["truth"]["agent_roles"])
+                truth = bundle["truth"]
+                self.assertEqual(got["total_mutating"], truth["total_mutating"])
+                self.assertEqual(got["non_human_mutating"], truth["non_human_mutating"])
+                self.assertEqual(got["attributed_to_named_agent"], truth["attributed_to_named_agent"])
+                self.assertEqual(got["coverage"], truth["coverage"])
+                self.assertEqual(got["reason_counts"], truth["reason_counts"])
+                self.assertRegex(got["coverage"], r"^\d+\.\d{4}$")
+
+    def test_human_and_service_principals_are_excluded(self):
+        bundle = generator.generate("clean", 7)
+        parsed = parser.normalise(bundle["records"], bundle["meta"])
+        humans = [e for e in parsed["events"] if e["is_mutating"] and e["principal"]["is_human"]]
+        services = [e for e in parsed["events"] if e["principal"]["is_service"]]
+        self.assertTrue(humans, "generator should include human mutations")
+        self.assertTrue(services, "generator should include service-linked events")
+        self.assertEqual(bundle["truth"]["human_mutating"], len(humans))
+
+
+class ParserTests(unittest.TestCase):
+    def test_records_and_jsonl_agree(self):
+        with tempfile.TemporaryDirectory() as d:
+            generator.write(d, "shared-role", 7)
+            a = parser.normalise(*parser.load_source(Path(d) / "trail.json")[:2])
+            b = parser.normalise(*parser.load_source(Path(d) / "trail.jsonl")[:2])
+            self.assertEqual(len(a["events"]), len(b["events"]))
+            self.assertEqual([e["event_id"] for e in a["events"]], [e["event_id"] for e in b["events"]])
+
+    def test_secret_fields_redacted_and_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            generator.write(d, "shared-role", 7)
+            records, meta, _ = parser.load_source(Path(d) / "trail.json")
+            parsed = parser.normalise(records, meta)
+            blob = json.dumps(parsed)
+            self.assertNotIn("hunter2-do-not-leak", blob)
+            self.assertNotIn("not-a-real-secret-value", blob)
+            red = parsed["coverage"]["redacted"]
+            self.assertGreaterEqual(red.get("secret_fields", 0), 2, red)
+            # Only allowlisted request parameters survive, so the value is dropped outright.
+            self.assertNotIn("password", blob)
+
+    def test_access_key_redacted_but_present_as_prefix(self):
+        records = [_ev("agent-alpha", "s1", "2026-11-01T00:00:00Z", "s3.amazonaws.com", "PutObject", "create")]
+        parsed = parser.normalise(records, {})
+        red = parsed["events"][0]["principal"]["access_key_id_redacted"]
+        self.assertTrue(red.endswith("…"))
+        self.assertNotIn("EXAMPLEKEY", red)
+
+    def test_unknown_event_counted_not_dropped(self):
+        with tempfile.TemporaryDirectory() as d:
+            generator.write(d, "clean", 7)
+            records, meta, _ = parser.load_source(Path(d) / "trail.json")
+            records = list(records) + [_ev("agent-alpha", "s1", "2026-11-02T00:00:00Z",
+                                           "frobnicate.amazonaws.com", "DoThing", "create")]
+            parsed = parser.normalise(records, meta)
+            self.assertIn("DoThing", parsed["coverage"]["unrecognised_event_names"])
+            self.assertTrue(any(e["event_name"] == "DoThing" for e in parsed["events"]))
+
+    def test_errors_excluded_from_mutating_but_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            generator.write(d, "clean", 7)
+            records, meta, _ = parser.load_source(Path(d) / "trail.json")
+            e = _ev("agent-alpha", "s1", "2026-11-03T00:00:00Z", "s3.amazonaws.com", "PutObject", "create")
+            e["errorCode"] = "AccessDenied"
+            parsed = parser.normalise(list(records) + [e], meta)
+            self.assertEqual(parsed["coverage"]["excluded_error_events"], 4)  # 3 generator + 1
+            self.assertEqual(sum(1 for x in parsed["events"] if x["is_mutating"] and x["error_code"]), 0)
+
+    def test_partial_regions_marks_complete_false(self):
+        for scenario, expected in (("shared-role", False), ("clean", True)):
+            with self.subTest(scenario=scenario):
+                with tempfile.TemporaryDirectory() as d:
+                    generator.write(d, scenario, 7)
+                    records, meta, _ = parser.load_source(Path(d) / "trail.json")
+                    parsed = parser.normalise(records, meta)
+                    self.assertIs(parsed["coverage"]["management_events"]["complete"], expected)
+
+
+class AttributionTests(unittest.TestCase):
+    def test_candidate_mode_labels_itself_a_guess(self):
+        bundle = generator.generate("clean", 7)
+        parsed = parser.normalise(bundle["records"], bundle["meta"])
+        got = attr.compute(parsed["events"], None)
+        self.assertEqual(got["mode"], "candidate")
+        self.assertFalse(got["named_coverage_available"])
+        self.assertIsNone(got["coverage"])
+        self.assertIn("NOT COMPUTABLE", got["metric"])
+
+    def test_named_mode_uses_the_agent_list(self):
+        bundle = generator.generate("clean", 7)
+        parsed = parser.normalise(bundle["records"], bundle["meta"])
+        got = attr.compute(parsed["events"], bundle["truth"]["agent_roles"])
+        self.assertEqual(got["mode"], "named")
+        self.assertEqual(got["coverage"], bundle["truth"]["coverage"])
+
+    def test_unnamed_role_is_shared_role(self):
+        bundle = generator.generate("shared-role", 7)
+        parsed = parser.normalise(bundle["records"], bundle["meta"])
+        got = attr.compute(parsed["events"], bundle["truth"]["agent_roles"])
+        self.assertGreater(got["reason_counts"]["shared_role"], 0)
+        roles = {c["role"] for c in got["candidate_roles"]}
+        self.assertIn("shared-ops", roles)
+
+    def test_fanout_59s_is_shared_session(self):
+        base = datetime(2026, 11, 1, 0, 0, 0, tzinfo=timezone.utc)
+        recs = []
+        for session, offset in (("s1", 0), ("s2", 59)):
+            for i, (src, name) in enumerate([("s3.amazonaws.com", "PutObject"),
+                                             ("ec2.amazonaws.com", "RunInstances")]):
+                t = (base + timedelta(seconds=offset + i)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                recs.append(_ev("agent-alpha", session, t, src, name, "create"))
+        parsed = parser.normalise(recs, {})
+        got = attr.compute(parsed["events"], ["agent-alpha"])
+        self.assertEqual(got["reason_counts"]["shared_session"], 4)
+        self.assertEqual(got["attributed_to_named_agent"], 0)
+
+    def test_fanout_61s_is_attributed(self):
+        base = datetime(2026, 11, 1, 0, 0, 0, tzinfo=timezone.utc)
+        recs = []
+        for session, offset in (("s1", 0), ("s2", 61)):
+            for i, (src, name) in enumerate([("s3.amazonaws.com", "PutObject"),
+                                             ("ec2.amazonaws.com", "RunInstances")]):
+                t = (base + timedelta(seconds=offset + i)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                recs.append(_ev("agent-alpha", session, t, src, name, "create"))
+        parsed = parser.normalise(recs, {})
+        got = attr.compute(parsed["events"], ["agent-alpha"])
+        self.assertEqual(got["reason_counts"]["shared_session"], 0)
+        self.assertEqual(got["attributed_to_named_agent"], 4)
+
+
+class CliTests(unittest.TestCase):
+    def _run(self, *args, cwd=None):
+        env = dict(**__import__("os").environ)
+        env["PYTHONPATH"] = str(SRC)
+        return subprocess.run([PY, "-m", "whodid", *args], capture_output=True, text=True,
+                              env=env, cwd=cwd or str(REPO), timeout=180)
+
+    def test_demo_end_to_end(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._run("demo", "--out", d, "--scenario", "shared-role", "--seed", "7")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertTrue(payload["matches_truth"], payload)
+            for f in ("report.md", "report.html", "attribution.json", "coverage.json",
+                      "receipt.json", "truth.json"):
+                self.assertTrue((Path(d) / f).exists(), f)
+            html = (Path(d) / "report.html").read_text(encoding="utf-8")
+            self.assertNotIn("http://", html.replace("http://www.w3.org", ""))
+            self.assertNotIn("https://", html)
+
+    def test_analyze_with_and_without_agents(self):
+        with tempfile.TemporaryDirectory() as d:
+            generator.write(d, "clean", 7)
+            out1 = Path(d) / "named"
+            r = self._run("analyze", str(Path(d) / "trail.json"), "--agents",
+                          str(Path(d) / "agents.yml"), "--out", str(out1))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            named = json.loads((out1 / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(named["mode"], "named")
+
+            out2 = Path(d) / "cand"
+            r = self._run("analyze", str(Path(d) / "trail.jsonl"), "--out", str(out2))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            cand = json.loads((out2 / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(cand["mode"], "candidate")
+
+    def test_verify_ok_then_tamper_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._run("demo", "--out", d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            v = self._run("verify", d)
+            self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+
+            ap = Path(d) / "attribution.json"
+            doc = json.loads(ap.read_text(encoding="utf-8"))
+            doc["coverage"] = "0.9999"
+            ap.write_text(json.dumps(doc), encoding="utf-8")
+            v2 = self._run("verify", d)
+            self.assertNotEqual(v2.returncode, 0)
+            self.assertTrue("arithmetic_mismatch" in v2.stdout or "recompute_mismatch" in v2.stdout, v2.stdout)
+
+    def test_gen_writes_four_artefacts(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = self._run("gen", "--scenario", "runaway-loop", "--seed", "3", "--out", d)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            for f in ("trail.json", "trail.jsonl", "truth.json", "agents.yml"):
+                self.assertTrue((Path(d) / f).exists(), f)
+
+
+if __name__ == "__main__":
+    unittest.main()

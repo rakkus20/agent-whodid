@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install (no wheel needed offline; CI has network)
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install -e . --no-build-isolation
+      - name: All Python tests
+        run: python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: src
+      - name: Demo on a clean out dir
+        run: python -m whodid demo --out ./demo-out
+        env:
+          PYTHONPATH: src
+      - name: Verify the demo run
+        run: python -m whodid verify ./demo-out
+        env:
+          PYTHONPATH: src
+      - name: Build distribution
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Install wheel in a clean venv and run console script
+        shell: bash
+        run: |
+          python -m venv wheel-venv
+          if [ -f wheel-venv/bin/activate ]; then . wheel-venv/bin/activate; else . wheel-venv/Scripts/activate; fi
+          python -m pip install dist/*.whl
+          whodid --version
+          whodid demo --out ./wheel-demo
+          whodid verify ./wheel-demo

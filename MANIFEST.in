@@ -1,0 +1,12 @@
+include README.md
+include LICENSE
+include SECURITY.md
+include pyproject.toml
+include setup.py
+recursive-include tests *.py *.json *.yml
+recursive-include tests/fixtures/t1_shape *
+recursive-include scripts *.py
+prune docs
+prune state
+prune reports
+global-exclude *.py[cod] __pycache__/*
