@@ -312,5 +312,39 @@ class FixtureShapeTests(unittest.TestCase):
             self.assertEqual(pay2["coverage"], "0.3636")
             self.assertEqual(pay2["whole_export_coverage"], "0.0154")
 
+
+
+class CandidateModeNoPercentageTests(unittest.TestCase):
+    """O5: without an agents file, candidate mode must never print a percentage."""
+
+    FIXTURE = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+
+    def analyze_without_agents(self, out):
+        env = dict(os.environ, PYTHONPATH=str(SRC))
+        return subprocess.run(
+            [PY, "-m", "whodid", "analyze", str(self.FIXTURE), "--out", str(out)],
+            capture_output=True, text=True, env=env, cwd=str(REPO), timeout=300,
+        )
+
+    def test_candidate_mode_has_no_percentage(self):
+        self.assertTrue(self.FIXTURE.exists(), "committed fixture is required")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            r = self.analyze_without_agents(out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertIsNone(payload["coverage"])
+            self.assertFalse(payload["named_coverage_available"])
+
+            coverage = json.loads((out / "coverage.json").read_text(encoding="utf-8"))
+            attribution = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            self.assertFalse(attribution["named_coverage_available"])
+            self.assertIsNone(attribution["coverage"])
+
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertNotIn("%", md, "candidate-mode markdown must contain no percent sign")
+            self.assertNotIn("Scoped:", md)
+
+
 if __name__ == "__main__":
     unittest.main()
