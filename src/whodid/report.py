@@ -295,6 +295,7 @@ def render_md(ctx: dict) -> str:
     de = cov.get("data_events") or {}
     if not de.get("present"):
         lines.append(f"- **Data events:** none present ({de.get('note', 'not logged')}).")
+        lines.append("- **Consequence:** object-level S3, DynamoDB item and SNS message changes cannot be measured from this management-only export.")
     window = cov.get("window") or {}
     if window.get("from") or window.get("to"):
         lines.append(f"- **Window:** {str(window.get('from','?'))[:10]} to {str(window.get('to','?'))[:10]}.")
@@ -361,6 +362,7 @@ def render_html(ctx: dict) -> str:
     de = cov.get("data_events") or {}
     if not de.get("present"):
         limits += f"<li><b>Data events:</b> none present ({esc(de.get('note','not logged'))}).</li>"
+        limits += "<li><b>Consequence:</b> object-level S3, DynamoDB item and SNS message changes cannot be measured from this management-only export.</li>"
     window = cov.get("window") or {}
     if window.get("from") or window.get("to"):
         limits += f"<li><b>Window:</b> {esc(str(window.get('from','?'))[:10])} to {esc(str(window.get('to','?'))[:10])}.</li>"
