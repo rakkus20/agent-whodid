@@ -104,7 +104,7 @@ def build() -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "reports" / "launch" / "packet.json"))
-    ap.add_argument("--strict", action="store_true", help="exit non-zero if the tree is dirty")
+    ap.add_argument("--strict", action="store_true", help="exit non-zero if the tree is dirty or an artefact is missing")
     args = ap.parse_args(argv)
 
     packet = build()
@@ -116,8 +116,12 @@ def main(argv=None) -> int:
                       "head": packet["head"], "dirty": packet["dirty"],
                       "tasks": len(packet["tasks"]), "missing_artifacts":
                       [k for k, v in packet["artifacts"].items() if v is None]}, indent=2))
+    missing = [k for k, v in packet["artifacts"].items() if v is None]
     if args.strict and packet["dirty"]:
         return 2
+    if args.strict and missing:
+        # A packet that omits a required artefact is degenerate; strict CI must fail.
+        return 3
     return 0
 
 
