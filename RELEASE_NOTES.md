@@ -24,7 +24,11 @@ PyPI publishing preparation only — **no product logic change**:
   version match enforced, build job without `id-token`, TestPyPI job in the
   `testpypi` environment, PyPI job in the `pypi` environment that first checks
   TestPyPI for the version and fails closed if it is absent. No publish on push,
-  no token/secret fallback.
+  no token/secret fallback. The PyPI job downloads the **exact sdist and wheel from
+  TestPyPI** for the version, checks both SHA-256 digests against the TestPyPI JSON,
+  and publishes those files; it refuses if the version is missing, a digest differs,
+  or the file set is not exactly sdist + wheel. The tag commit must be on `main`
+  (`git merge-base --is-ancestor`).
 - Version bump to 0.1.4.
 
 ## The real runs
