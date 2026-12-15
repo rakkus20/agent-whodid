@@ -1,4 +1,25 @@
-# agent-whodid 0.1.5 — PyPI documentation follow-up
+# agent-whodid 0.2.0 — invertibility classification
+
+**Status:** **on PyPI** (`agent-whodid`; console script `whodid`). 0.1.5 is on PyPI as
+the documentation follow-up to 0.1.4, the first PyPI release. 0.2.0 adds one report
+section and changes no numbers.
+
+## Changes since 0.1.5
+
+- **Invertibility of attributed changes** — a new section in `report.md` and
+  `report.html`, in named and candidate mode. It classifies every **attributed,
+  successful, non-read-only management** mutation into A (inverse call derivable,
+  additive only), B (inverse call derivable, the resource can accumulate state),
+  C (prior state not in the record), D (cannot be derived), or U (unclassified).
+  The table is keyed on `eventSource` + `eventName` and holds **six entries verified
+  against the real export** (`CreateBucket`, `DeleteBucket`, `CreateTable`,
+  `DeleteTable`, `CreateTopic`, `DeleteTopic`); everything else is U.
+  **No execution plan, no inverse API calls, no recovery promise.** On the second
+  real export the result is 0 A / 5 B / 3 C / 0 D / 0 U, and the coverage numbers
+  (1.49 % whole, 33.33 % and 20.51 % scoped) are unchanged.
+- Version bump to 0.2.0.
+
+
 
 **Status:** **on PyPI** (`agent-whodid`; console script `whodid`). **0.1.5 is a
 documentation follow-up to 0.1.4, the first PyPI release.**

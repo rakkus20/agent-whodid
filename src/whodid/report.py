@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from . import reversibility
+
 import html as _html
 from collections import Counter
 from pathlib import Path
@@ -106,6 +108,7 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "by_role": sorted(by_role.values(), key=lambda r: -r["events"]),
         "destructive_unattributed": len(destructive),
         "permission_changes": len(perms),
+        "invertibility": reversibility.summarize(attribution, events),
     }
 
 
@@ -217,6 +220,45 @@ def _scope_html(sc: dict, named: bool = True) -> str:
 {plumbing}
 """
 
+
+def _invertibility_md(rev: dict) -> list:
+    """The invertibility block. Counts only; no execution plan, no banned words."""
+    counts = rev["counts"]
+    out = ["## " + rev["title"], "",
+           "| Class | Meaning | Agent changes |", "|---|---|---:|"]
+    for c in rev["classes"]:
+        out.append(f"| {c} | {rev['labels'][c]} | {counts[c]} |")
+    out.append(f"| **Total** | **attributed agent changes in scope** | **{rev['total']}** |")
+    out.append("")
+    for r in rev["rows"]:
+        out.append(f"- `{r['event_name']}` by `{r['role']}` - {r['class']}")
+    out.append("")
+    out.append(f"**{reversibility.action_sentence(rev)}**")
+    out.append("")
+    for note in rev["notes"]:
+        out.append(f"*{note}*")
+    out.append("")
+    return out
+
+
+def _invertibility_html(rev: dict) -> str:
+    counts = rev["counts"]
+    rows = "".join(f"<tr><td>{c}</td><td>{rev['labels'][c]}</td><td>{counts[c]}</td></tr>"
+                   for c in rev["classes"])
+    rows += f"<tr><td><b>Total</b></td><td><b>attributed agent changes in scope</b></td><td><b>{rev['total']}</b></td></tr>"
+    items = "".join(f"<li><code>{x['event_name']}</code> by <code>{x['role']}</code> - {x['class']}</li>"
+                    for x in rev["rows"])
+    notes = "".join(f"<p><i>{n}</i></p>" for n in rev["notes"])
+    return f"""
+<h2>{rev['title']}</h2>
+<table><thead><tr><th>Class</th><th>Meaning</th><th>Agent changes</th></tr></thead><tbody>
+{rows}
+</tbody></table>
+<ul>{items}</ul>
+<p><b>{reversibility.action_sentence(rev)}</b></p>
+{notes}
+"""
+
 def render_md(ctx: dict) -> str:
     a = ctx["attribution"]
     cov = ctx["coverage"]
@@ -309,6 +351,9 @@ def render_md(ctx: dict) -> str:
     lines += ["## Findings", ""]
     for i, f in enumerate(ctx["findings"], 1):
         lines += [f"### {i}. {f['title']}", "", f["detail"], "", f"*Evidence:* {f['evidence']}", ""]
+
+    if ctx.get("invertibility"):
+        lines += _invertibility_md(ctx["invertibility"])
 
     attr_header = "Named attributed" if named else "Named attributed (n/a)"
     lines += ["## Attribution by role", "", f"| Role | Mutating events | {attr_header} |", "|---|---:|---:|"]
@@ -409,6 +454,7 @@ def render_html(ctx: dict) -> str:
             ' No percentage is shown because none would be meaningful.</p>')
 
     scope_block = _scope_html(ctx["scope"], named) if sc_h else ""
+    invert_html = _invertibility_html(ctx["invertibility"]) if ctx.get("invertibility") else ""
     mode_banner = ("" if a["mode"] == "named" else
                    '<p class="warn">Candidate mode: no <code>agents.yml</code>. No named coverage is computed. The roles below are candidates; supply an agent list to turn this into a named number.</p>')
     role_header = "Named attributed" if named else "Named attributed (n/a)"
@@ -457,7 +503,7 @@ footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid va
 
 <h2>Findings</h2>
 {findings_html}
-
+{invert_html}
 <h2>Attribution by role</h2>
 <table><thead><tr><th>Role</th><th>Mutating</th><th>{role_header}</th></tr></thead><tbody>
 {role_rows}
