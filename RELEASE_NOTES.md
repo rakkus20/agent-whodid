@@ -1,8 +1,9 @@
-# agent-whodid 0.1.4 — TestPyPI pre-release
+# agent-whodid 0.1.5 — PyPI documentation follow-up
 
-**Status:** TestPyPI pre-release. **Not yet on PyPI.** Install from source or from
-TestPyPI (`--index-url https://test.pypi.org/simple/ agent-whodid==0.1.4`); a plain
-real-PyPI install does not work yet.
+**Status:** **on PyPI** (`agent-whodid`, 0.1.4 is published there; the console script
+is `whodid`). **0.1.5 is a documentation follow-up and is not itself on PyPI yet.**
+Install the published release with `python -m pip install agent-whodid==0.1.4`, or
+this source tree with `python -m pip install -e .`.
 
 ## What it is
 
@@ -11,35 +12,39 @@ many mutating management events can be traced to one named AI agent, by role and
 session. It does not call AWS, does not use the network, and is **not an audit** —
 it is arithmetic over the records you give it.
 
-## Changes since 0.1.3
+## Changes since 0.1.4
 
-PyPI publishing preparation only — **no product logic change**:
+Documentation and release metadata only — **no attribution logic change**:
 
-- **TestPyPI pre-release**: `0.1.4` is prepared for a TestPyPI dry run; the real
-  PyPI release has not happened.
-- **`README`**: absolute links (LICENSE, RELEASE_NOTES, CONTRIBUTING); the install
-  block now gives the source install and the TestPyPI command, and states that a
-  plain real-PyPI install does not work yet.
-- **`.github/workflows/publish.yml`** added: manual `workflow_dispatch` only, tag and
-  version match enforced, build job without `id-token`, TestPyPI job in the
-  `testpypi` environment, PyPI job in the `pypi` environment that first checks
-  TestPyPI for the version and fails closed if it is absent. No publish on push,
-  no token/secret fallback. The PyPI job downloads the **exact sdist and wheel from
-  TestPyPI** for the version, checks both SHA-256 digests against the TestPyPI JSON,
-  and publishes those files; it refuses if the version is missing, a digest differs,
-  or the file set is not exactly sdist + wheel. The tag commit must be on `main`
-  (`git merge-base --is-ancestor`).
-- Version bump to 0.1.4.
+- **README** now gives the real install of the PyPI project
+  (`python -m pip install agent-whodid==0.1.5`, console script `whodid`), links
+  <https://pypi.org/project/agent-whodid/>, and keeps the source install as the
+  alternative. The "not yet on PyPI" / TestPyPI pre-release wording is gone.
+- **`tests/test_readme_claims.py`**: the README's PyPI claim is now checked as a
+  *positive* claim — the real install line and the PyPI project URL must be present,
+  and "not yet on PyPI" must not reappear.
+- Version bump to 0.1.5.
+
+### 0.1.4 publication (for the record)
+
+`0.1.4` was published to PyPI through the manual `publish.yml` workflow: the PyPI job
+downloaded the exact sdist and wheel from TestPyPI, verified both SHA-256 digests
+against the TestPyPI JSON, and published those files.
+
+| Artifact | SHA-256 |
+|---|---|
+| `agent_whodid-0.1.4.tar.gz` | `ed2060a126c25a98436e3fb6910ebd0e4114a2a3130971560b1a00d71ea5a189` |
+| `agent_whodid-0.1.4-py3-none-any.whl` | `ebbd9f630376c044a14b10a993a06ea9f82deca89fae45e4dfbb3f8b4a45ce87` |
 
 ## The real runs
 
 **First run (v0.1.0, historical):** 10,215 records, 519 non-human mutating, 8
 attributed → **1.54 %**; plumbing excluded → 8/21 = **38.10 %**.
 
-**Second run (v0.1.1, 15 December 2026 UTC (14 December 2026 ET)):** 8,557 records (10 duplicate IDs
-dropped), 589 mutating, 538 non-human mutating, 8 attributed → **1.49 %**;
-plumbing excluded → 8/24 = **33.33 %**; two platform roles excluded → 8/39 =
-**20.51 %**.
+**Second run (v0.1.1, 15 December 2026 UTC (14 December 2026 ET)):** 8,557 records
+(10 duplicate IDs dropped), 589 mutating, 538 non-human mutating, 8 attributed →
+**1.49 %**; plumbing excluded → 8/24 = **33.33 %**; two platform roles excluded →
+8/39 = **20.51 %**.
 
 | Run | Whole | Plumbing | Roles |
 |---|---:|---:|---:|
@@ -69,8 +74,9 @@ tool regression**.
 - **Scoped percentages depend on the chosen exclusions**; they are comparisons,
   not a fixed metric.
 - **The control covers unscoped figures only.**
-- **0.1.4 itself was not run on real exports**: it adds packaging and workflow
-  changes only; the validation runs used v0.1.1 (and control v0.1.0).
+- **0.1.5 itself was not run on real exports**; it changes documentation, the
+  README-claims test and the version. The validation runs used v0.1.1 (and control
+  v0.1.0).
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
@@ -86,8 +92,9 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.1.4** == `whodid.__version__` **0.1.4**.
+`pyproject.toml` version **0.1.5** == `whodid.__version__` **0.1.5**.
 
 ## Not in this release
 
-No PyPI; no customer data; no market proof.
+No customer data. No market proof. No 0.1.5 PyPI upload; 0.1.4 is the published
+PyPI release.

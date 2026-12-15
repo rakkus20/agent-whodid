@@ -6,7 +6,7 @@ Local only: no network, no credentials, no live AWS calls.
 import hashlib
 from pathlib import Path
 
-__version__ = "0.1.4"
+__version__ = "0.1.5"
 SCHEMA = "whodid/0.1"
 
 

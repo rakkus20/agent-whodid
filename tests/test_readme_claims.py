@@ -4,7 +4,8 @@ Two distinct things are checked here, and they are kept apart on purpose:
 
   * Release consistency (does NOT read README): the version in pyproject.toml
     equals whodid.__version__.
-  * README claims: Python floor, "not on PyPI", and the test-family line.
+  * README claims: Python floor, the real-PyPI install command + project URL, and the
+    test-family line.
 
 The README family line is the comment on the unittest command:
     python -m unittest discover -s tests -v   # unit, integration, ...
@@ -65,13 +66,15 @@ class ReadmeClaimsTests(unittest.TestCase):
 
     def test_readme_pypi_claims(self):
         low = self.readme.lower()
-        self.assertIn("not yet on pypi", low, "README must state it is not yet on PyPI")
-        self.assertNotIn("available on pypi", low, "README must not claim it is on PyPI")
-        # An unqualified install of the published name would be a false claim;
-        # the source install ("-e .") is the documented one.
-        for line in self.readme.splitlines():
-            if "pip install agent-whodid" in line:
-                self.fail(f"README must not show an unqualified install: {line.strip()}")
+        # 0.1.5 is on PyPI: the README must give the real install of the PyPI
+        # project (agent-whodid) and link the project page; the console script is whodid.
+        want = f"pip install agent-whodid=={whodid.__version__}"
+        self.assertIn(want, self.readme, f"README must show the real install: {want!r}")
+        self.assertIn("https://pypi.org/project/agent-whodid/", self.readme,
+                      "README must link the PyPI project page")
+        self.assertNotIn("not yet on pypi", low, "README must no longer say not on PyPI")
+        self.assertNotIn("testpypi pre-release", low, "README must no longer call it a TestPyPI pre-release")
+        self.assertIn("whodid", low, "README must mention the console script")
 
     def test_readme_test_family_line_matches_repository(self):
         line = readme_family_line(self.readme)
