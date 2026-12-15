@@ -65,8 +65,8 @@ tool regression**.
 - **Scoped percentages depend on the chosen exclusions**; they are comparisons,
   not a fixed metric.
 - **The control covers unscoped figures only.**
-- **0.1.3 itself was not run on real exports**: the validation runs used v0.1.1
-  (and control v0.1.0); 0.1.3 changes version metadata and documentation.
+- **0.1.4 itself was not run on real exports**: it adds packaging and workflow
+  changes only; the validation runs used v0.1.1 (and control v0.1.0).
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
@@ -82,7 +82,7 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.1.3** == `whodid.__version__` **0.1.3**.
+`pyproject.toml` version **0.1.4** == `whodid.__version__` **0.1.4**.
 
 ## Not in this release
 

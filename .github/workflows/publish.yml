@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
@@ -44,6 +45,11 @@ jobs:
         run: |
           set -euo pipefail
           echo "target=$TARGET version=$WANT_VERSION ref=$REF name=$REF_NAME"
+          git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "fail closed: tag commit $GITHUB_SHA is not on origin/main ancestry"
+            exit 1
+          fi
           case "$REF" in
             refs/tags/v*) ;;
             *) echo "fail closed: publish must run from a v* tag, not $REF"; exit 1 ;;
@@ -110,7 +116,7 @@ jobs:
         with:
           name: dist
           path: dist/
-      - name: Fail closed unless this version is on TestPyPI
+      - name: Fail closed unless this version is on TestPyPI with the same sdist
         env:
           WANT_VERSION: ${{ inputs.version }}
         run: |
@@ -119,6 +125,22 @@ jobs:
           echo "TestPyPI HTTP $code for version $WANT_VERSION"
           if [ "$code" != "200" ]; then
             echo "fail closed: version $WANT_VERSION is not on TestPyPI; publish there first"
+            exit 1
+          fi
+          built="$(sha256sum dist/*.tar.gz | awk '{print $1}')"
+          remote="$(python - <<'PY'
+          import json
+          data = json.load(open("testpypi.json", encoding="utf-8"))
+          for u in data.get("urls", []):
+              if u.get("packagetype") == "sdist":
+                  print(u.get("digests", {}).get("sha256", ""))
+                  break
+          PY
+          )"
+          echo "built sdist sha256=$built"
+          echo "TestPyPI sdist sha256=$remote"
+          if [ -z "$remote" ] || [ "$built" != "$remote" ]; then
+            echo "fail closed: the built sdist does not match the TestPyPI sdist digest"
             exit 1
           fi
       - name: Publish to PyPI (trusted publishing; no token)
