@@ -14,19 +14,19 @@ events can be tied to one named agent, and writes a report you can hand to someo
 ## 60-second quickstart
 
 ```bash
-python -m pip install -e .   # source install until the package is published
+python -m pip install agent-whodid==0.1.5   # or: python -m pip install -e . (source)
 whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 # Windows: start .\demo\report.html   |   macOS/Linux: open ./demo/report.html
 ```
 
-> **Not yet on PyPI.** v0.1.4 is a **TestPyPI pre-release**; the production PyPI
-> release has not happened. A plain install of the package from the real PyPI does **not** work yet.
->
-> Install from source (`python -m pip install -e .`) or from TestPyPI:
+> **On PyPI.** Install the package **`agent-whodid`** — the console script is **`whodid`**:
 >
 > ```bash
-> python -m pip install --index-url https://test.pypi.org/simple/ agent-whodid==0.1.4
+> python -m pip install agent-whodid==0.1.5
 > ```
+>
+> PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
+> alternative (`python -m pip install -e .`); the sdist and wheel are built from the `v0.1.5` tag.
 
 Then on your own export:
 
@@ -107,7 +107,7 @@ first four characters. The file is never refused for containing them.
 
 ## Status
 
-**Pre-release.** **Two real CloudTrail exports have been run** against `whodid`
+**Early release (0.1.x).** **Two real CloudTrail exports have been run** against `whodid`
 (one account, two windows, one region, management events only). The numbers and
 their limits are in [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md): 8/519 = 1.54 % on the
 first run, 8/538 = 1.49 % on the second. That is validation evidence, **not

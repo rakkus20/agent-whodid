@@ -4,7 +4,8 @@ Two distinct things are checked here, and they are kept apart on purpose:
 
   * Release consistency (does NOT read README): the version in pyproject.toml
     equals whodid.__version__.
-  * README claims: Python floor, "not on PyPI", and the test-family line.
+  * README claims: Python floor, the real-PyPI install command + project URL, and the
+    test-family line.
 
 The README family line is the comment on the unittest command:
     python -m unittest discover -s tests -v   # unit, integration, ...
@@ -63,15 +64,29 @@ class ReadmeClaimsTests(unittest.TestCase):
         self.assertIn(want, self.readme,
                       f"README does not state the anchored floor {want!r}")
 
+    def _project_name(self):
+        m = re.search(r'^name\s*=\s*"([^"]+)"', self.pyproject, re.M)
+        self.assertIsNotNone(m, "pyproject.toml has no project name")
+        return m.group(1)
+
     def test_readme_pypi_claims(self):
+        # Build the claim from pyproject, so a rename or a version bump that the
+        # README missed fails here.
+        name = self._project_name()
+        want = f"pip install {name}=={whodid.__version__}"
+        self.assertIn(want, self.readme, f"README must show the real install: {want!r}")
+        self.assertIn(f"https://pypi.org/project/{name}/", self.readme,
+                      "README must link the PyPI project page")
         low = self.readme.lower()
-        self.assertIn("not yet on pypi", low, "README must state it is not yet on PyPI")
-        self.assertNotIn("available on pypi", low, "README must not claim it is on PyPI")
-        # An unqualified install of the published name would be a false claim;
-        # the source install ("-e .") is the documented one.
-        for line in self.readme.splitlines():
-            if "pip install agent-whodid" in line:
-                self.fail(f"README must not show an unqualified install: {line.strip()}")
+        norm = re.sub(r"\s+", " ", low)
+        self.assertNotIn("not yet on pypi", norm, "README must no longer say not yet on PyPI")
+        self.assertNotIn("not on pypi", norm, "README must no longer say not on PyPI")
+        self.assertNotIn("test.pypi.org", low, "README must not point at TestPyPI")
+        self.assertNotIn("testpypi pre-release", norm,
+                         "README must no longer call it a TestPyPI pre-release")
+        # The console script is what a reader runs: documented in README and pyproject.
+        self.assertIn("whodid demo", self.readme, "README must show the console script in use")
+        self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")
 
     def test_readme_test_family_line_matches_repository(self):
         line = readme_family_line(self.readme)
