@@ -19,7 +19,14 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 # Windows: start .\demo\report.html   |   macOS/Linux: open ./demo/report.html
 ```
 
-> **Not yet on PyPI.** The package is not published; install from source for now.
+> **Not yet on PyPI.** v0.1.4 is a **TestPyPI pre-release**; the production PyPI
+> release has not happened. A plain install of the package from the real PyPI does **not** work yet.
+>
+> Install from source (`python -m pip install -e .`) or from TestPyPI:
+>
+> ```bash
+> python -m pip install --index-url https://test.pypi.org/simple/ agent-whodid==0.1.4
+> ```
 
 Then on your own export:
 
@@ -102,7 +109,7 @@ first four characters. The file is never refused for containing them.
 
 **Pre-release.** **Two real CloudTrail exports have been run** against `whodid`
 (one account, two windows, one region, management events only). The numbers and
-their limits are in [RELEASE_NOTES.md](RELEASE_NOTES.md): 8/519 = 1.54 % on the
+their limits are in [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md): 8/519 = 1.54 % on the
 first run, 8/538 = 1.49 % on the second. That is validation evidence, **not
 market proof**. The committed examples (`whodid demo`, `tests/fixtures/`) remain
 synthetic: they test the code path, not the world.
@@ -110,6 +117,8 @@ synthetic: they test the code path, not the world.
 ---
 
 ## Development
+
+See [CONTRIBUTING.md](https://github.com/rakkus20/agent-whodid/blob/main/CONTRIBUTING.md).
 
 ```bash
 cd src && python -m whodid demo --out ./demo     # run without installing
@@ -123,4 +132,4 @@ Python 3.10+. Standard library only — no runtime dependencies.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](https://github.com/rakkus20/agent-whodid/blob/main/LICENSE).

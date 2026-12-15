@@ -1,7 +1,8 @@
-# agent-whodid 0.1.3 — pre-release
+# agent-whodid 0.1.4 — TestPyPI pre-release
 
-**Status:** pre-release. **Not yet on PyPI.** Install from source or a local wheel
-built from this tree; `pip install agent-whodid` will work once it is published.
+**Status:** TestPyPI pre-release. **Not yet on PyPI.** Install from source or from
+TestPyPI (`--index-url https://test.pypi.org/simple/ agent-whodid==0.1.4`); a plain
+real-PyPI install does not work yet.
 
 ## What it is
 
@@ -10,23 +11,25 @@ many mutating management events can be traced to one named AI agent, by role and
 session. It does not call AWS, does not use the network, and is **not an audit** —
 it is arithmetic over the records you give it.
 
-## Changes since 0.1.2
+## Changes since 0.1.3
 
-Public-readiness documentation only — **no product logic change**:
+PyPI publishing preparation only — **no product logic change**:
 
-- **SECURITY.md** is public-ready: report privately through GitHub Security
-  Advisories (Security → Report a vulnerability); do not open public issues with
-  details; never attach real exports.
-- **README** status now says **two real CloudTrail exports have been run**, links
-  these notes, and states that this is **not market proof**. It still says *not yet
-  on PyPI*.
-- **pyproject.toml** gains `[project.urls]` (Homepage, Repository, Issues).
-- **CONTRIBUTING.md** added (synthetic data only, run the tests, private security
-  reports).
-- **`.github/ISSUE_TEMPLATE/config.yml`** disables blank issues and routes security
-  reports to advisories.
-- Dead `REAL`/`REAL_AGENTS` test constants that pointed at local evidence were
-  removed; no test reads a real export.
+- **TestPyPI pre-release**: `0.1.4` is prepared for a TestPyPI dry run; the real
+  PyPI release has not happened.
+- **`README`**: absolute links (LICENSE, RELEASE_NOTES, CONTRIBUTING); the install
+  block now gives the source install and the TestPyPI command, and states that a
+  plain real-PyPI install does not work yet.
+- **`.github/workflows/publish.yml`** added: manual `workflow_dispatch` only, tag and
+  version match enforced, build job without `id-token`, TestPyPI job in the
+  `testpypi` environment, PyPI job in the `pypi` environment that first checks
+  TestPyPI for the version and fails closed if it is absent. No publish on push,
+  no token/secret fallback. The PyPI job downloads the **exact sdist and wheel from
+  TestPyPI** for the version, checks both SHA-256 digests against the TestPyPI JSON,
+  and publishes those files; it refuses if the version is missing, a digest differs,
+  or the file set is not exactly sdist + wheel. The tag commit must be on `main`
+  (`git merge-base --is-ancestor`).
+- Version bump to 0.1.4.
 
 ## The real runs
 
@@ -66,8 +69,8 @@ tool regression**.
 - **Scoped percentages depend on the chosen exclusions**; they are comparisons,
   not a fixed metric.
 - **The control covers unscoped figures only.**
-- **0.1.3 itself was not run on real exports**: the validation runs used v0.1.1
-  (and control v0.1.0); 0.1.3 changes version metadata and documentation.
+- **0.1.4 itself was not run on real exports**: it adds packaging and workflow
+  changes only; the validation runs used v0.1.1 (and control v0.1.0).
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
@@ -83,7 +86,7 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.1.3** == `whodid.__version__` **0.1.3**.
+`pyproject.toml` version **0.1.4** == `whodid.__version__` **0.1.4**.
 
 ## Not in this release
 
