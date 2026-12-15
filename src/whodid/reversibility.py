@@ -94,19 +94,22 @@ def summarize(attribution: dict, events: list) -> dict:
 
 
 def action_sentence(summary: dict) -> str:
-    """The one actionable line: C+D only, U as a separate clause, recommendation only if n>0."""
+    """The one actionable line. C+D only, U-aware, safe when the population is zero."""
     n, m = summary["removed_unknown"], summary["total"]
     u = summary["unclassified"]
-    if n > 0:
-        s = (f"{n} of {m} agent changes removed resources whose contents or prior state "
-             "are not in CloudTrail.")
-        if u:
-            s += f" {u} unclassified change(s) could not be assessed."
-        s += (" Consider enabling Config history, versioning or backups for these "
-              "resource types.")
-        return s
-    s = (f"None of the {m} agent changes removed resources whose contents or prior state "
-         "are not in CloudTrail.")
+    if m == 0:
+        return "No attributed agent changes in scope."
+    if n == 0 and u == 0:
+        return (f"None of the {m} agent changes involve resources whose contents or prior "
+                "state are not in CloudTrail.")
+    if n == 0 and u > 0:
+        return (f"No classified agent change involves a resource whose contents or prior "
+                f"state are not in CloudTrail; {u} unclassified change(s) could not be assessed.")
+    lead = f"{n} of {m}" if u == 0 else f"At least {n} of {m}"
+    s = (f"{lead} agent changes involve resources whose contents or prior state are not "
+         "in CloudTrail.")
     if u:
         s += f" {u} unclassified change(s) could not be assessed."
+    s += (" Consider enabling Config history, versioning or backups for these "
+          "resource types.")
     return s

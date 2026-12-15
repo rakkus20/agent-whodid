@@ -396,7 +396,7 @@ class InvertibilityTests(unittest.TestCase):
         for banned in ("undo", "reversible", "rollback", "restore"):
             self.assertNotIn(banned, md.lower(), banned)
             self.assertNotIn(banned, html.lower(), banned)
-        self.assertIn("1 of 2 agent changes removed resources whose contents or prior state", md)
+        self.assertIn("1 of 2 agent changes involve resources whose contents or prior state", md)
         self.assertIn("classified per event, not net state", md.lower())
 
     def test_classification_does_not_change_numbers(self):
@@ -415,6 +415,66 @@ class InvertibilityTests(unittest.TestCase):
         self.assertEqual(json.dumps(events, sort_keys=True), before_events)
         self.assertEqual(ctx["attribution"]["coverage"], "1.0000")
         self.assertEqual(ctx["attribution"]["attributed_to_named_agent"], 1)
+
+    def test_action_sentence_cases(self):
+        cases = [
+            (0, 0, 0, "No attributed agent changes in scope."),
+            (0, 8, 0, "None of the 8 agent changes involve resources"),
+            (0, 8, 2, "No classified agent change involves a resource"),
+            (3, 8, 2, "At least 3 of 8 agent changes involve resources"),
+            (3, 8, 0, "3 of 8 agent changes involve resources"),
+        ]
+        for n, m, u, want in cases:
+            with self.subTest(n=n, m=m, u=u):
+                s = reversibility.action_sentence(
+                    {"removed_unknown": n, "total": m, "unclassified": u})
+                self.assertIn(want, s)
+                if n == 0:
+                    self.assertNotIn("Consider enabling", s)
+
+    def test_event_names_are_data_not_prose(self):
+        # A real event name may contain a word from the prose ban list (RestoreTable is factual).
+        events = [self.ev("x", "RestoreTable", "dynamodb.amazonaws.com")]
+        rev = reversibility.summarize(self.attribution(["x"]), events)
+        self.assertEqual(rev["total"], 1)
+        self.assertEqual(rev["rows"][0]["event_name"], "RestoreTable")
+        static = " ".join(rev["notes"]) + " " + reversibility.action_sentence(rev) + " " + " ".join(rev["labels"].values())
+        for banned in ("undo", "reversible", "rollback", "restore"):
+            self.assertNotIn(banned, static.lower(), banned)
+
+    def test_missing_readonly_handling(self):
+        def rec(eid, name, ro="omit"):
+            e = {"eventVersion": "1.09", "eventID": eid, "eventTime": "2026-12-12T00:00:00Z",
+                 "eventSource": "s3.amazonaws.com", "eventName": name, "awsRegion": "us-east-1",
+                 "eventCategory": "Management",
+                 "userIdentity": {"type": "AssumedRole",
+                                  "arn": "arn:aws:sts::000000000000:assumed-role/agent-alpha/s1",
+                                  "sessionContext": {"sessionIssuer": {"userName": "agent-alpha"}}}}
+            if ro != "omit":
+                e["readOnly"] = ro
+            return e
+        parsed = parser.normalise([rec("m", "CreateBucket"), rec("r", "GetObject"),
+                                   rec("t", "CreateBucket", ro=True)], {})
+        by = {e["event_id"]: e for e in parsed["events"]}
+        self.assertTrue(by["m"]["is_mutating"])       # missing readOnly + mutating name
+        self.assertFalse(by["r"]["is_mutating"])      # missing readOnly + read name
+        self.assertFalse(by["t"]["is_mutating"])      # readOnly true
+
+    def test_scoped_mode_population_matches_scoped_numerator(self):
+        fixture = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+        agents = REPO / "tests" / "fixtures" / "t1_shape" / "agents.yml"
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            env = dict(__import__("os").environ, PYTHONPATH=str(SRC))
+            r = subprocess.run([sys.executable, "-m", "whodid", "analyze", str(fixture),
+                                "--agents", str(agents), "--exclude-plumbing",
+                                "--out", str(out)], capture_output=True, text=True,
+                               env=env, cwd=str(REPO), timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            attr_doc = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            md = (out / "report.md").read_text(encoding="utf-8")
+            sec = md.split("Invertibility of attributed changes", 1)[1].split("##", 1)[0]
+            self.assertIn(f"**Total** | **attributed agent changes in scope** | **{attr_doc['attributed_to_named_agent']}**", sec)
 
     def test_html_escapes_event_name_and_role(self):
         events = [self.ev("x", "<script>alert(1)</script>", "s3.amazonaws.com")]
