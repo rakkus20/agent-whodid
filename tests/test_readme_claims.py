@@ -64,17 +64,29 @@ class ReadmeClaimsTests(unittest.TestCase):
         self.assertIn(want, self.readme,
                       f"README does not state the anchored floor {want!r}")
 
+    def _project_name(self):
+        m = re.search(r'^name\s*=\s*"([^"]+)"', self.pyproject, re.M)
+        self.assertIsNotNone(m, "pyproject.toml has no project name")
+        return m.group(1)
+
     def test_readme_pypi_claims(self):
-        low = self.readme.lower()
-        # 0.1.5 is on PyPI: the README must give the real install of the PyPI
-        # project (agent-whodid) and link the project page; the console script is whodid.
-        want = f"pip install agent-whodid=={whodid.__version__}"
+        # Build the claim from pyproject, so a rename or a version bump that the
+        # README missed fails here.
+        name = self._project_name()
+        want = f"pip install {name}=={whodid.__version__}"
         self.assertIn(want, self.readme, f"README must show the real install: {want!r}")
-        self.assertIn("https://pypi.org/project/agent-whodid/", self.readme,
+        self.assertIn(f"https://pypi.org/project/{name}/", self.readme,
                       "README must link the PyPI project page")
-        self.assertNotIn("not yet on pypi", low, "README must no longer say not on PyPI")
-        self.assertNotIn("testpypi pre-release", low, "README must no longer call it a TestPyPI pre-release")
-        self.assertIn("whodid", low, "README must mention the console script")
+        low = self.readme.lower()
+        norm = re.sub(r"\s+", " ", low)
+        self.assertNotIn("not yet on pypi", norm, "README must no longer say not yet on PyPI")
+        self.assertNotIn("not on pypi", norm, "README must no longer say not on PyPI")
+        self.assertNotIn("test.pypi.org", low, "README must not point at TestPyPI")
+        self.assertNotIn("testpypi pre-release", norm,
+                         "README must no longer call it a TestPyPI pre-release")
+        # The console script is what a reader runs: documented in README and pyproject.
+        self.assertIn("whodid demo", self.readme, "README must show the console script in use")
+        self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")
 
     def test_readme_test_family_line_matches_repository(self):
         line = readme_family_line(self.readme)

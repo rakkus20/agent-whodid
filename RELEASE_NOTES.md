@@ -1,9 +1,9 @@
 # agent-whodid 0.1.5 — PyPI documentation follow-up
 
-**Status:** **on PyPI** (`agent-whodid`, 0.1.4 is published there; the console script
-is `whodid`). **0.1.5 is a documentation follow-up and is not itself on PyPI yet.**
-Install the published release with `python -m pip install agent-whodid==0.1.4`, or
-this source tree with `python -m pip install -e .`.
+**Status:** **on PyPI** (`agent-whodid`; console script `whodid`). **0.1.5 is a
+documentation follow-up to 0.1.4, the first PyPI release.**
+Install 0.1.5 with `python -m pip install agent-whodid==0.1.5`, or this source tree
+with `python -m pip install -e .`.
 
 ## What it is
 
@@ -96,5 +96,4 @@ tool regression**.
 
 ## Not in this release
 
-No customer data. No market proof. No 0.1.5 PyPI upload; 0.1.4 is the published
-PyPI release.
+No customer data. No market proof.

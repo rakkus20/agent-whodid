@@ -26,7 +26,7 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 > ```
 >
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
-> alternative (`python -m pip install -e .`); the source and the wheel are the same tag.
+> alternative (`python -m pip install -e .`); the sdist and wheel are built from the `v0.1.5` tag.
 
 Then on your own export:
 
@@ -107,7 +107,7 @@ first four characters. The file is never refused for containing them.
 
 ## Status
 
-**Pre-release.** **Two real CloudTrail exports have been run** against `whodid`
+**Early release (0.1.x).** **Two real CloudTrail exports have been run** against `whodid`
 (one account, two windows, one region, management events only). The numbers and
 their limits are in [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md): 8/519 = 1.54 % on the
 first run, 8/538 = 1.49 % on the second. That is validation evidence, **not
