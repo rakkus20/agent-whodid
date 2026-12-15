@@ -14,8 +14,10 @@ it is arithmetic over the records you give it.
 
 - **Second real validation run** (v0.1.1) on a second CloudTrail export.
 - **Control rerun**: v0.1.1 on the first export reproduces the v0.1.0 numbers.
-- **Cleanup verification**: `remaining: buckets=0 tables=0 topics=0`; the temporary
-  runner was removed.
+- **Cleanup (Owner-reported CloudShell run)**: `remaining: buckets=0 tables=0 topics=0`;
+  the three `WhodidT1*` roles are absent, the runner user was already absent, and a
+  post-check from a new session shows only root. CloudTrail history and the export
+  files remain. This cleanup did not remove the runner.
 - **No product logic change** in 0.1.2; it is a validation and notes release.
 
 ## The real runs
@@ -23,7 +25,7 @@ it is arithmetic over the records you give it.
 **First run (v0.1.0, historical):** 10,215 records, 519 non-human mutating, 8
 attributed → **1.54 %**; plumbing excluded → 8/21 = **38.10 %**.
 
-**Second run (v0.1.1):** 8,557 records (8 duplicate IDs dropped), 589 mutating,
+**Second run (v0.1.1, 15 December 2026 UTC):** 8,557 records (10 duplicate IDs dropped), 589 mutating,
 538 non-human mutating, 8 attributed → **1.49 %**; plumbing excluded → 8/24 =
 **33.33 %**; two platform roles excluded → 8/39 = **20.51 %**.
 
@@ -50,6 +52,14 @@ tool regression**.
   object-level S3, DynamoDB item and SNS message changes cannot be measured from
   them.
 - **No market proof** — no customer data, one account, two windows.
+- **No `meta.json`** was supplied, so region coverage is unverified and partial
+  regions cannot be detected.
+- **Scoped percentages depend on the chosen exclusions** (which roles/events are
+  excluded); they are comparisons, not a fixed metric.
+- **The control covers unscoped figures only**: v0.1.1 on the first export matches
+  v0.1.0's 1.54 %; the scoped runs were not re-checked the same way.
+- **0.1.2 itself was not run on real exports**: the validation runs used v0.1.1
+  (and control v0.1.0); 0.1.2 changes only version metadata and these notes.
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
