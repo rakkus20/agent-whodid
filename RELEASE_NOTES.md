@@ -1,7 +1,7 @@
-# agent-whodid 0.1.2 — private pre-release
+# agent-whodid 0.1.3 — pre-release
 
-**Status:** private pre-release. **Not on PyPI.** Install from source or a local
-wheel built from this tree.
+**Status:** pre-release. **Not yet on PyPI.** Install from source or a local wheel
+built from this tree; `pip install agent-whodid` will work once it is published.
 
 ## What it is
 
@@ -10,24 +10,33 @@ many mutating management events can be traced to one named AI agent, by role and
 session. It does not call AWS, does not use the network, and is **not an audit** —
 it is arithmetic over the records you give it.
 
-## Changes since 0.1.1
+## Changes since 0.1.2
 
-- **Second real validation run** (v0.1.1) on a second CloudTrail export.
-- **Control rerun**: v0.1.1 on the first export reproduces the v0.1.0 numbers.
-- **Cleanup (Owner-reported CloudShell run)**: `remaining: buckets=0 tables=0 topics=0`;
-  the three `WhodidT1*` roles are absent, the runner user was already absent, and a
-  post-check from a new session shows only root. CloudTrail history and the export
-  files remain. This cleanup did not remove the runner.
-- **No product logic change** in 0.1.2; it is a validation and notes release.
+Public-readiness documentation only — **no product logic change**:
+
+- **SECURITY.md** is public-ready: report privately through GitHub Security
+  Advisories (Security → Report a vulnerability); do not open public issues with
+  details; never attach real exports.
+- **README** status now says **two real CloudTrail exports have been run**, links
+  these notes, and states that this is **not market proof**. It still says *not yet
+  on PyPI*.
+- **pyproject.toml** gains `[project.urls]` (Homepage, Repository, Issues).
+- **CONTRIBUTING.md** added (synthetic data only, run the tests, private security
+  reports).
+- **`.github/ISSUE_TEMPLATE/config.yml`** disables blank issues and routes security
+  reports to advisories.
+- Dead `REAL`/`REAL_AGENTS` test constants that pointed at local evidence were
+  removed; no test reads a real export.
 
 ## The real runs
 
 **First run (v0.1.0, historical):** 10,215 records, 519 non-human mutating, 8
 attributed → **1.54 %**; plumbing excluded → 8/21 = **38.10 %**.
 
-**Second run (v0.1.1, 15 December 2026 UTC):** 8,557 records (10 duplicate IDs dropped), 589 mutating,
-538 non-human mutating, 8 attributed → **1.49 %**; plumbing excluded → 8/24 =
-**33.33 %**; two platform roles excluded → 8/39 = **20.51 %**.
+**Second run (v0.1.1, 15 December 2026 UTC):** 8,557 records (10 duplicate IDs
+dropped), 589 mutating, 538 non-human mutating, 8 attributed → **1.49 %**;
+plumbing excluded → 8/24 = **33.33 %**; two platform roles excluded → 8/39 =
+**20.51 %**.
 
 | Run | Whole | Plumbing | Roles |
 |---|---:|---:|---:|
@@ -54,12 +63,11 @@ tool regression**.
 - **No market proof** — no customer data, one account, two windows.
 - **No `meta.json`** was supplied, so region coverage is unverified and partial
   regions cannot be detected.
-- **Scoped percentages depend on the chosen exclusions** (which roles/events are
-  excluded); they are comparisons, not a fixed metric.
-- **The control covers unscoped figures only**: v0.1.1 on the first export matches
-  v0.1.0's 1.54 %; the scoped runs were not re-checked the same way.
-- **0.1.2 itself was not run on real exports**: the validation runs used v0.1.1
-  (and control v0.1.0); 0.1.2 changes only version metadata and these notes.
+- **Scoped percentages depend on the chosen exclusions**; they are comparisons,
+  not a fixed metric.
+- **The control covers unscoped figures only.**
+- **0.1.3 itself was not run on real exports**: the validation runs used v0.1.1
+  (and control v0.1.0); 0.1.3 changes version metadata and documentation.
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
@@ -75,10 +83,8 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.1.2** == `whodid.__version__` **0.1.2**.
-
-Build id (recorded after `python -m build`): `0.1.2+c066720ada4c`.
+`pyproject.toml` version **0.1.3** == `whodid.__version__` **0.1.3**.
 
 ## Not in this release
 
-No customer data. No market proof. No PyPI, no public release.
+No customer data. No market proof. No PyPI, no public release yet.

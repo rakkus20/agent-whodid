@@ -30,17 +30,15 @@ we want to know.
 
 ## Reporting a vulnerability
 
-This repository is a **private pre-release**. There is no public vulnerability
-reporting channel yet.
+**Report privately through GitHub Security Advisories** — the **Security** tab →
+**Report a vulnerability** on this repository. That channel is private to the
+maintainers until an advisory is published.
 
-- Do not open a public issue for anything that could expose data.
-- If you have repository access, report privately to the repository owner
-  through GitHub.
-- Before any public release, the owner must enable GitHub private vulnerability
-  reporting and update this section with the real reporting path.
-
-Include the `whodid --version` output, a minimal reproduction (a synthetic export
-is ideal — never send real customer data), and what you expected and what happened.
+- Do **not** open a public issue with the details of a suspected vulnerability.
+- Do **not** attach real CloudTrail exports, account IDs, ARNs or credentials to
+  any issue or advisory; a synthetic export is ideal.
+- Include the `whodid --version` output, a minimal reproduction, and what you
+  expected versus what happened.
 
 ## Known limitations, stated plainly
 
@@ -50,4 +48,4 @@ is ideal — never send real customer data), and what you expected and what happ
 
 ## Supported versions
 
-`0.1.x`, pre-release. No backports.
+`0.1.x`. Security fixes go to the latest 0.1 release; there are no backports.

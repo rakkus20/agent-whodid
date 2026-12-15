@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/rakkus20/agent-whodid/security/advisories/new
+    about: Report security issues privately through GitHub Security Advisories. Never attach real CloudTrail exports, account IDs or credentials.
+  - name: Questions and usage
+    url: https://github.com/rakkus20/agent-whodid/issues
+    about: Use issues for bugs and questions that contain no sensitive data.
