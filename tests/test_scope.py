@@ -23,8 +23,6 @@ sys.path.insert(0, str(SRC))
 from whodid import attribution as attr  # noqa: E402
 
 AGENTS = "roles:\n  - agent-alpha\n"
-REAL = REPO / "evidence" / "T1" / "cloudtrail.json"
-REAL_AGENTS = REPO / "evidence" / "T1" / "agents.yml"
 
 
 def ev(eid, role, session, source, name, mclass, when, human=False):

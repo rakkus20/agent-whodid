@@ -100,9 +100,12 @@ first four characters. The file is never refused for containing them.
 
 ## Status
 
-**Pre-release.** The examples in this repository are **synthetic** until the first
-staged real export lands. Synthetic scenarios are modelled on public incident
-patterns; they test the code path, not the world.
+**Pre-release.** **Two real CloudTrail exports have been run** against `whodid`
+(one account, two windows, one region, management events only). The numbers and
+their limits are in [RELEASE_NOTES.md](RELEASE_NOTES.md): 8/519 = 1.54 % on the
+first run, 8/538 = 1.49 % on the second. That is validation evidence, **not
+market proof**. The committed examples (`whodid demo`, `tests/fixtures/`) remain
+synthetic: they test the code path, not the world.
 
 ---
 
