@@ -12,7 +12,7 @@ it is arithmetic over the records you give it.
 
 ## Changes since 0.1.0
 
-All of these were merged to `main` after the `v0.1.0` tag (`2e57eba`) and are
+These changes were added after the `v0.1.0` tag (`2e57eba`) and are
 **included in 0.1.1**:
 
 - **O8a** — `BASELINE.md`: frozen build id and fixture hashes at the tag.
@@ -22,11 +22,12 @@ All of these were merged to `main` after the `v0.1.0` tag (`2e57eba`) and are
 - **O2** — `launch_packet.py --strict` in CI, and it now fails on a missing artefact.
 - **O3** — sdist installed in a clean venv in CI.
 - **O6** — `scripts/perf_check.py` + `PERFORMANCE.md`: a 100,000-event synthetic
-  cost measurement (4.5 s parse+attribute, 321.3 MB peak with tracemalloc).
+  cost measurement: 4.5 s parse+attribute measured **without tracemalloc**;
+  321.3 MB peak from a **separate tracemalloc pass**; synthetic and
+  machine-dependent.
 - **O7** — these release notes.
 
-No product logic changed in 0.1.1; it is the tagged release of the verification,
-CI and documentation work above.
+No attribution logic changed; O4 adds report text.
 
 ## The real run (historical, v0.1.0 evidence)
 
@@ -38,6 +39,7 @@ mutating events), quoted together as always:
 | Whole export | 8 | 519 | **1.54%** |
 | Plumbing excluded | 8 | 21 | **38.10%** |
 
+These figures were **not re-measured on 0.1.1**; they are the v0.1.0 run.
 The first is the default scope. The second excludes four documented platform
 plumbing event names and is comparison only — the receipt records which scope
 was used.
