@@ -33,7 +33,7 @@ Public-readiness documentation only — **no product logic change**:
 **First run (v0.1.0, historical):** 10,215 records, 519 non-human mutating, 8
 attributed → **1.54 %**; plumbing excluded → 8/21 = **38.10 %**.
 
-**Second run (v0.1.1, 15 December 2026 UTC):** 8,557 records (10 duplicate IDs
+**Second run (v0.1.1, 15 December 2026 UTC (14 December 2026 ET)):** 8,557 records (10 duplicate IDs
 dropped), 589 mutating, 538 non-human mutating, 8 attributed → **1.49 %**;
 plumbing excluded → 8/24 = **33.33 %**; two platform roles excluded → 8/39 =
 **20.51 %**.
@@ -87,4 +87,4 @@ tool regression**.
 
 ## Not in this release
 
-No customer data. No market proof. No PyPI, no public release yet.
+No PyPI; no customer data; no market proof.

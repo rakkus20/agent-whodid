@@ -11,9 +11,13 @@ small correct change over a broad one.
 2. Run the tests:
 
    ```bash
+   # macOS / Linux
    PYTHONPATH=src python -m unittest discover -s tests -v
+   # Windows (PowerShell)
+   $env:PYTHONPATH = "src"; python -m unittest discover -s tests -v
    ```
-   (132 tests, 1 known local skip when the `wheel` package is absent.)
+   The suite must pass. One test is skipped locally when the `wheel` package
+   is absent (the offline wheel-build test); it runs in CI.
 3. Keep the acceptance deterministic: no network, no AWS, no clock or timing
    assertion.
 4. If your change touches report text, check `tests/test_whodid.py` and
