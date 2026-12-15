@@ -242,20 +242,22 @@ def _invertibility_md(rev: dict) -> list:
 
 
 def _invertibility_html(rev: dict) -> str:
+    esc = _html.escape
     counts = rev["counts"]
-    rows = "".join(f"<tr><td>{c}</td><td>{rev['labels'][c]}</td><td>{counts[c]}</td></tr>"
+    rows = "".join(f"<tr><td>{esc(c)}</td><td>{esc(rev['labels'][c])}</td><td>{counts[c]}</td></tr>"
                    for c in rev["classes"])
     rows += f"<tr><td><b>Total</b></td><td><b>attributed agent changes in scope</b></td><td><b>{rev['total']}</b></td></tr>"
-    items = "".join(f"<li><code>{x['event_name']}</code> by <code>{x['role']}</code> - {x['class']}</li>"
-                    for x in rev["rows"])
-    notes = "".join(f"<p><i>{n}</i></p>" for n in rev["notes"])
+    items = "".join(
+        f"<li><code>{esc(str(x['event_name']))}</code> by <code>{esc(str(x['role']))}</code> - {esc(x['class'])}</li>"
+        for x in rev["rows"])
+    notes = "".join(f"<p><i>{esc(str(n))}</i></p>" for n in rev["notes"])
     return f"""
-<h2>{rev['title']}</h2>
+<h2>{esc(str(rev['title']))}</h2>
 <table><thead><tr><th>Class</th><th>Meaning</th><th>Agent changes</th></tr></thead><tbody>
 {rows}
 </tbody></table>
 <ul>{items}</ul>
-<p><b>{reversibility.action_sentence(rev)}</b></p>
+<p><b>{esc(reversibility.action_sentence(rev))}</b></p>
 {notes}
 """
 

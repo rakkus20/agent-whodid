@@ -74,7 +74,8 @@ def summarize(attribution: dict, events: list) -> dict:
             "class": cls,
         })
     total = sum(counts.values())
-    not_reconstructable = counts["C"] + counts["D"] + counts["U"]
+    # C and D only: U is not an assessment, it is an absence of one.
+    removed_unknown = counts["C"] + counts["D"]
     return {
         "title": TITLE,
         "classes": list(CLASSES),
@@ -82,7 +83,8 @@ def summarize(attribution: dict, events: list) -> dict:
         "counts": counts,
         "total": total,
         "rows": rows,
-        "not_reconstructable": not_reconstructable,
+        "removed_unknown": removed_unknown,
+        "unclassified": counts["U"],
         "notes": [
             "Classified per event, not net state.",
             "This export is management events only; data events are not present.",
@@ -92,7 +94,19 @@ def summarize(attribution: dict, events: list) -> dict:
 
 
 def action_sentence(summary: dict) -> str:
-    """The one actionable line; no product names, no promises."""
-    n, m = summary["not_reconstructable"], summary["total"]
-    return (f"{n} of {m} agent changes cannot be reconstructed from CloudTrail alone. "
-            "Consider enabling Config history, versioning or backups for these resource types.")
+    """The one actionable line: C+D only, U as a separate clause, recommendation only if n>0."""
+    n, m = summary["removed_unknown"], summary["total"]
+    u = summary["unclassified"]
+    if n > 0:
+        s = (f"{n} of {m} agent changes removed resources whose contents or prior state "
+             "are not in CloudTrail.")
+        if u:
+            s += f" {u} unclassified change(s) could not be assessed."
+        s += (" Consider enabling Config history, versioning or backups for these "
+              "resource types.")
+        return s
+    s = (f"None of the {m} agent changes removed resources whose contents or prior state "
+         "are not in CloudTrail.")
+    if u:
+        s += f" {u} unclassified change(s) could not be assessed."
+    return s

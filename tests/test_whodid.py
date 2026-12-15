@@ -342,7 +342,8 @@ class InvertibilityTests(unittest.TestCase):
         self.assertEqual({r["event_name"] for r in rev["rows"]},
                          {"AttachRolePolicy", "CreateBucket", "DeleteBucket",
                           "ScheduleKeyDeletion", "SomeUnknownApi"})
-        self.assertEqual(rev["not_reconstructable"], 3)  # C + D + U
+        self.assertEqual(rev["removed_unknown"], 2)  # C + D only
+        self.assertEqual(rev["unclassified"], 1)
 
     def test_failed_and_read_only_are_excluded(self):
         events = [
@@ -395,7 +396,7 @@ class InvertibilityTests(unittest.TestCase):
         for banned in ("undo", "reversible", "rollback", "restore"):
             self.assertNotIn(banned, md.lower(), banned)
             self.assertNotIn(banned, html.lower(), banned)
-        self.assertIn("1 of 2 agent changes cannot be reconstructed", md)
+        self.assertIn("1 of 2 agent changes removed resources whose contents or prior state", md)
         self.assertIn("classified per event, not net state", md.lower())
 
     def test_classification_does_not_change_numbers(self):
@@ -414,6 +415,91 @@ class InvertibilityTests(unittest.TestCase):
         self.assertEqual(json.dumps(events, sort_keys=True), before_events)
         self.assertEqual(ctx["attribution"]["coverage"], "1.0000")
         self.assertEqual(ctx["attribution"]["attributed_to_named_agent"], 1)
+
+    def test_html_escapes_event_name_and_role(self):
+        events = [self.ev("x", "<script>alert(1)</script>", "s3.amazonaws.com")]
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 1, "non_human_mutating": 1,
+                    "candidate_role_count": 0, "reason_counts": {"attributed": 1},
+                    "reasons_by_event": {"x": "attributed"}, "agent_roles": ["role-01"]}
+        ctx = report.build(attr_doc, {"data_events": {"present": True}, "warnings": [],
+                                      "limitations": [], "window": {}, "regions": ["us-east-1"],
+                                      "management_events": {"count": 1, "complete": True}}, events)
+        html = report.render_html(ctx)
+        self.assertNotIn("<script>alert(1)</script>", html)
+        self.assertIn("&lt;script&gt;", html)
+
+    def test_candidate_mode_has_no_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            fixture = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+            env = dict(__import__("os").environ, PYTHONPATH=str(SRC))
+            r = subprocess.run([sys.executable, "-m", "whodid", "analyze", str(fixture),
+                                "--out", str(out)], capture_output=True, text=True,
+                               env=env, cwd=str(REPO), timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            sec = md.split("Invertibility of attributed changes", 1)[1].split("##", 1)[0]
+            self.assertNotIn(" by `", sec)
+            self.assertNotIn("AgentAlpha", sec)
+
+    def test_redacted_rows_use_alias(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            fixture = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+            agents = REPO / "tests" / "fixtures" / "t1_shape" / "agents.yml"
+            env = dict(__import__("os").environ, PYTHONPATH=str(SRC))
+            r = subprocess.run([sys.executable, "-m", "whodid", "analyze", str(fixture),
+                                "--agents", str(agents), "--redact", "--exclude-plumbing",
+                                "--out", str(out)], capture_output=True, text=True,
+                               env=env, cwd=str(REPO), timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            sec = md.split("Invertibility of attributed changes", 1)[1].split("##", 1)[0]
+            self.assertIn("role-0", sec)
+            self.assertNotIn("AgentAlpha", sec)
+            self.assertNotIn("AgentBeta", sec)
+
+    def test_population_equals_numerator_on_mixed_events(self):
+        raw = []
+        def rec(eid, name="CreateBucket", cat="Management", ro="omit", err=None):
+            e = {"eventVersion": "1.09", "eventID": eid, "eventTime": "2026-12-12T00:00:00Z",
+                 "eventSource": "s3.amazonaws.com", "eventName": name, "awsRegion": "us-east-1",
+                 "eventCategory": cat,
+                 "userIdentity": {"type": "AssumedRole",
+                                  "arn": "arn:aws:sts::000000000000:assumed-role/agent-alpha/s1",
+                                  "sessionContext": {"sessionIssuer": {"userName": "agent-alpha"}}}}
+            if ro != "omit":
+                e["readOnly"] = ro
+            if err:
+                e["errorCode"] = err
+            return e
+        raw = [rec("a"), rec("b", name="DeleteBucket"), rec("c", err="AccessDenied"),
+               rec("d", cat="Data"), rec("e", ro=True), rec("f", ro="omit")]
+        parsed = parser.normalise(raw, {})
+        attr_doc = attr.compute(parsed["events"], ["agent-alpha"])
+        rev = reversibility.summarize(attr_doc, parsed["events"])
+        self.assertEqual(rev["total"], attr_doc["attributed_to_named_agent"])
+        self.assertEqual(rev["total"], 3)  # a, b, f; c failed, d data class, e read-only
+        self.assertEqual(sum(rev["counts"].values()), rev["total"])
+
+    def test_artifacts_bytes_unchanged(self):
+        fixture = REPO / "tests" / "fixtures" / "t1_shape" / "cloudtrail.json"
+        agents = REPO / "tests" / "fixtures" / "t1_shape" / "agents.yml"
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "run"
+            env = dict(__import__("os").environ, PYTHONPATH=str(SRC))
+            r = subprocess.run([sys.executable, "-m", "whodid", "analyze", str(fixture),
+                                "--agents", str(agents), "--out", str(out)],
+                               capture_output=True, text=True, env=env, cwd=str(REPO), timeout=300)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            recs, meta, manifest = parser.load_source(fixture)
+            parsed = parser.normalise(recs, meta, manifest)
+            mean = attr.compute(parsed["events"], attr.load_agents(agents))
+            self.assertEqual((out / "attribution.json").read_text(encoding="utf-8"),
+                             json.dumps(mean, indent=2, sort_keys=True) + "\n")
+            self.assertEqual((out / "coverage.json").read_text(encoding="utf-8"),
+                             json.dumps(parsed["coverage"], indent=2, sort_keys=True) + "\n")
 
     def test_candidate_mode_block_has_no_percentage(self):
         with tempfile.TemporaryDirectory() as d:
