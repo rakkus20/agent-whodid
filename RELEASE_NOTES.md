@@ -1,4 +1,4 @@
-# agent-whodid 0.1.1 — private pre-release
+# agent-whodid 0.1.2 — private pre-release
 
 **Status:** private pre-release. **Not on PyPI.** Install from source or a local
 wheel built from this tree.
@@ -10,45 +10,56 @@ many mutating management events can be traced to one named AI agent, by role and
 session. It does not call AWS, does not use the network, and is **not an audit** —
 it is arithmetic over the records you give it.
 
-## Changes since 0.1.0
+## Changes since 0.1.1
 
-These changes were added after the `v0.1.0` tag (`2e57eba`) and are
-**included in 0.1.1**:
+- **Second real validation run** (v0.1.1) on a second CloudTrail export.
+- **Control rerun**: v0.1.1 on the first export reproduces the v0.1.0 numbers.
+- **Cleanup (Owner-reported CloudShell run)**: `remaining: buckets=0 tables=0 topics=0`;
+  the three `WhodidT1*` roles are absent, the runner user was already absent, and a
+  post-check from a new session shows only root. CloudTrail history and the export
+  files remain. This cleanup did not remove the runner.
+- **No product logic change** in 0.1.2; it is a validation and notes release.
 
-- **O8a** — `BASELINE.md`: frozen build id and fixture hashes at the tag.
-- **O1** — `tests/test_readme_claims.py`: README factual-claims test.
-- **O4** — data-events consequence stated in report MD/HTML when data events are absent.
-- **O5** — candidate-mode (no `agents.yml`) test proving no percentage is printed.
-- **O2** — `launch_packet.py --strict` in CI, and it now fails on a missing artefact.
-- **O3** — sdist installed in a clean venv in CI.
-- **O6** — `scripts/perf_check.py` + `PERFORMANCE.md`: a 100,000-event synthetic
-  cost measurement: 4.5 s parse+attribute measured **without tracemalloc**;
-  321.3 MB peak from a **separate tracemalloc pass**; synthetic and
-  machine-dependent.
-- **O7** — these release notes.
+## The real runs
 
-No attribution logic changed; O4 adds report text.
+**First run (v0.1.0, historical):** 10,215 records, 519 non-human mutating, 8
+attributed → **1.54 %**; plumbing excluded → 8/21 = **38.10 %**.
 
-## The real run (historical, v0.1.0 evidence)
+**Second run (v0.1.1, 15 December 2026 UTC):** 8,557 records (10 duplicate IDs dropped), 589 mutating,
+538 non-human mutating, 8 attributed → **1.49 %**; plumbing excluded → 8/24 =
+**33.33 %**; two platform roles excluded → 8/39 = **20.51 %**.
 
-From one real export (`us-east-1`, one day, 10,215 records, 519 non-human
-mutating events), quoted together as always:
-
-| Scope | Attributed | Denominator | Coverage |
+| Run | Whole | Plumbing | Roles |
 |---|---:|---:|---:|
-| Whole export | 8 | 519 | **1.54%** |
-| Plumbing excluded | 8 | 21 | **38.10%** |
+| First (v0.1.0) | 8/519 = 1.54% | 8/21 = 38.10% | 8/22 = 36.36% |
+| Second (v0.1.1) | 8/538 = 1.49% | 8/24 = 33.33% | 8/39 = 20.51% |
 
-These figures were **not re-measured on 0.1.1**; they are the v0.1.0 run.
-The first is the default scope. The second excludes four documented platform
-plumbing event names and is comparison only — the receipt records which scope
-was used.
+**Control:** v0.1.1 on the first export gives 853 mutating, 519 non-human, 8
+attributed, 1.54 % — identical to v0.1.0. The run-to-run change is **data, not a
+tool regression**.
+
+**Test roles in both runs:** `WhodidT1AgentAlpha` 4/4 attributed,
+`WhodidT1AgentBeta` 4/4, `WhodidT1SharedOps` 4/**0**.
+
+**Quote rule:** `1.49%` must always be quoted with the scoped comparisons
+`33.33%` and `20.51%`; none of them is a market claim.
 
 ## Limits
 
-- **Management events only.** The real export contained **no data events**, so
-  object-level S3, DynamoDB item and SNS message changes cannot be measured from it.
-- **One account, one day, one region.** No second export, no trend yet.
+- **One trading account, two windows, one region** (`us-east-1`). The account is
+  not a clean sandbox.
+- **Management events only.** No data events were present in either export, so
+  object-level S3, DynamoDB item and SNS message changes cannot be measured from
+  them.
+- **No market proof** — no customer data, one account, two windows.
+- **No `meta.json`** was supplied, so region coverage is unverified and partial
+  regions cannot be detected.
+- **Scoped percentages depend on the chosen exclusions** (which roles/events are
+  excluded); they are comparisons, not a fixed metric.
+- **The control covers unscoped figures only**: v0.1.1 on the first export matches
+  v0.1.0's 1.54 %; the scoped runs were not re-checked the same way.
+- **0.1.2 itself was not run on real exports**: the validation runs used v0.1.1
+  (and control v0.1.0); 0.1.2 changes only version metadata and these notes.
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
@@ -64,8 +75,10 @@ was used.
 
 ## Version
 
-`pyproject.toml` version **0.1.1** == `whodid.__version__` **0.1.1**.
+`pyproject.toml` version **0.1.2** == `whodid.__version__` **0.1.2**.
+
+Build id (recorded after `python -m build`): `0.1.2+c066720ada4c`.
 
 ## Not in this release
 
-No customer data. No market proof — one account, one day. No PyPI, no public release.
+No customer data. No market proof. No PyPI, no public release.
