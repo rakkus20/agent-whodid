@@ -55,3 +55,12 @@ jobs:
           whodid --version
           whodid demo --out ./wheel-demo
           whodid verify ./wheel-demo
+      - name: Install sdist in a clean venv and run console script
+        shell: bash
+        run: |
+          python -m venv sdist-venv
+          if [ -f sdist-venv/bin/activate ]; then . sdist-venv/bin/activate; else . sdist-venv/Scripts/activate; fi
+          python -m pip install dist/*.tar.gz
+          whodid --version
+          whodid demo --out ./sdist-demo
+          whodid verify ./sdist-demo
