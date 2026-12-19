@@ -4,9 +4,9 @@
 
 ## Changes since 0.2.0
 
-- **`whodid changes --since 7d`** (default 7d) and **`whodid incident --since 2h`** (default 2h): windowed views of a supplied export. The window ends at the latest `eventTime` in the export; the report and receipt record its anchor, start, end and event counts, and `verify` replays it. The scope and redaction flags apply. A zero-denominator window reports no named coverage instead of a percentage.
-- **Security Hub ASFF output:** `--format asff` on `analyze`, `changes` or `incident` adds `findings.asff.json`, a JSON array of ASFF SchemaVersion `2018-10-08` findings with one finding per unattributed non-human mutating management event. Field names were pinned from the AWS Security Hub documentation retrieved 2026-12-18; private product ARN `arn:aws:securityhub:<region>:<account>:product/<account>/default`; Resource `Type` `Other`. The customer imports it with `aws securityhub batch-import-findings`; whodid makes no AWS call. ASFF carries the account ID, so `--redact` and `--format asff` cannot be combined. OCSF is not included.
-- **"I ran it" hint** on stderr for `analyze`, `changes` and `incident` (links the GitHub Discussions thread).
+- **`whodid changes --since 7d`** (default 7d) and **`whodid incident --since 2h`** (default 2h): windowed views of a supplied export. The window ends at the latest `eventTime` in the export; the report and receipt record its anchor, start, end and event counts, and `verify` replays it. The scope and redaction flags apply. A non-scoped window with no non-human mutating management events reports named coverage as not computable (denominator 0) without a percentage; a scope that excludes every non-human mutating event keeps the existing "nothing left to analyse" error.
+- **Security Hub ASFF output:** `--format asff` on `analyze`, `changes` or `incident` adds `findings.asff.json`, a JSON array of ASFF SchemaVersion `2018-10-08` findings with one finding per unattributed non-human mutating management event. Field names were pinned from the AWS Security Hub documentation retrieved 2026-12-18; private product ARN `arn:aws:securityhub:<region>:<account>:product/<account>/default`; Resource `Type` `Other`. The output is **shaped to the documented required fields, not validated by Security Hub** and **was not imported**. Security Hub's `BatchImportFindings` accepts at most **100 findings per call**: split larger arrays into chunks of 100 or fewer, import in the region and AWS account named by `ProductArn`/`AwsAccountId` (one import per region), and expect a customer-side step rather than a single command. `--format asff` requires `--agents` (named mode); `--redact` and `--format asff` cannot be combined because ASFF carries the account ID. whodid makes no AWS call. OCSF is not included.
+- **"I ran it" hint** on stderr for `analyze`, `changes` and `incident` (links the general GitHub Discussions page, where the "I ran it" thread lives).
 - Version bump to 0.3.0.
 
 ## Changes in 0.2.0
@@ -75,14 +75,19 @@ tool regression**.
 - **Real-export check for 0.2.0:** the second real export was re-run in the 0.2.0
   readiness check; invertibility is 0 A / 5 B / 3 C / 0 D / 0 U and coverage is
   unchanged at 1.49 %. The earlier validation runs used v0.1.0 (first) and v0.1.1
-  (second and control). **0.3.0 was not run on real exports**; it adds windowed
-  commands and ASFF output and changes no attribution numbers.
+  (second and control).
+- **Local real-export runs only (0.3.0):** `changes` and `incident` were run locally
+  on the second real export (8,557 events in the 7d window; 794 in the 2h window).
+  The whole-export/frozen figure remains **8/538 = 1.49 %** (and the scoped 33.33 %
+  / 20.51 %); the 2h window is a separate slice, not a new frozen number. **ASFF
+  files were not imported into Security Hub.** The ASFF schema is shaped to the
+  required fields, not validated by Security Hub.
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
 ## Tests and CI
 
-- **154 tests**, 1 known **local** skip:
+- **157 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.

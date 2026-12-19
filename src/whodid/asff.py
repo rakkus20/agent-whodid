@@ -13,8 +13,8 @@ Field names are pinned from the AWS Security Hub documentation retrieved
 * Private product ARN format:
   arn:aws:securityhub:<region>:<account-id>:product/<account-id>/default
 
-The output is a JSON array for `aws securityhub batch-import-findings
---findings file://findings.asff.json`. whodid itself makes no AWS call.
+The output is a JSON array for AWS Security Hub's BatchImportFindings API, which
+accepts at most 100 findings per call. whodid itself makes no AWS call.
 """
 
 from __future__ import annotations

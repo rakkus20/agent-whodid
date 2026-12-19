@@ -124,7 +124,8 @@ def _resolve_window(records, window):
 
 def _emit_hint() -> None:
     print('whodid: ran this on your own export? Share a redacted result in the "I ran it" '
-          'GitHub Discussions thread: https://github.com/rakkus20/agent-whodid/discussions',
+          'thread on GitHub Discussions (general page): '
+          'https://github.com/rakkus20/agent-whodid/discussions',
           file=sys.stderr)
 
 
@@ -155,6 +156,9 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         records, window_spec = _resolve_window(records, window)
     parsed = parser.normalise(records, meta, manifest)
     roles = attr.load_agents(agents_path)
+    if asff_format and not roles:
+        raise SystemExit("--format asff requires --agents (named mode); candidate mode cannot "
+                         "emit ASFF findings")
 
     # The alias map must be scope-independent so a redacted receipt, which only
     # stores aliases, can be replayed: invert it to recover the real role names.
@@ -279,8 +283,8 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         # until the post-write scan has passed.
         for stale in ("bundle.json", "truth.json", "events.normalised.jsonl",
                       ".whodid-run.json", "attribution.json", "coverage.json",
-                      "findings.json", "report.md", "report.html", "receipt.json",
-                      "agents.yml"):
+                      "findings.json", "findings.asff.json", "report.md", "report.html",
+                      "receipt.json", "agents.yml"):
             (real_out / stale).unlink(missing_ok=True)
         # System temp, not next to --out: a crash must not leave raw scratch data
         # inside the repository tree.
@@ -293,6 +297,8 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         (out / ASFF_FILE).write_text(
             json.dumps(asff_findings, indent=2, sort_keys=True) + "\n",
             encoding="utf-8", newline="\n")
+    else:
+        (out / ASFF_FILE).unlink(missing_ok=True)
 
     if not redact:
         # The normalised dump carries raw principals; a redacted run omits it.

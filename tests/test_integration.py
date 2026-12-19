@@ -236,9 +236,18 @@ class WindowAndAsffTests(unittest.TestCase):
             ev["errorCode"] = error
         return ev
 
+    def _human(self, eid, when, name="CreateBucket"):
+        ident = {"type": "IAMUser", "userName": "human-user",
+                 "arn": "arn:aws:iam::123456789012:user/human-user"}
+        return {"eventVersion": "1.09", "eventID": eid, "eventTime": when,
+                "eventSource": "s3.amazonaws.com", "eventName": name,
+                "awsRegion": "us-east-1", "recipientAccountId": "123456789012",
+                "eventCategory": "Management", "readOnly": False, "userIdentity": ident}
+
     def _case(self, root: Path):
         records = [
             self._record("e-old", "2026-11-01T00:00:00Z", "synth-alpha"),
+            self._record("e-before1s", "2026-12-03T11:59:59Z", "synth-alpha"),
             self._record("e-edge7", "2026-12-03T12:00:00Z", "synth-alpha"),
             self._record("e-mid", "2026-12-09T00:00:00Z", "synth-beta",
                          name="CreateTable", source="dynamodb.amazonaws.com"),
@@ -268,8 +277,9 @@ class WindowAndAsffTests(unittest.TestCase):
             self.assertEqual(payload["window"]["since"], "7d")
             self.assertEqual(payload["window"]["duration_seconds"], 604800)
             self.assertEqual(payload["window"]["events_in_window"], 5)
-            self.assertEqual(payload["window"]["events_before_window"], 1)
+            self.assertEqual(payload["window"]["events_before_window"], 2)
             self.assertEqual(payload["window"]["anchor"], self.ANCHOR)
+            self.assertEqual(payload["window"]["from"], "2026-12-03T12:00:00Z")
             receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
             self.assertEqual(receipt["window"], payload["window"])
             attr = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
@@ -298,7 +308,7 @@ class WindowAndAsffTests(unittest.TestCase):
             self.assertEqual(payload["window"]["since"], "2h")
             self.assertEqual(payload["window"]["duration_seconds"], 7200)
             self.assertEqual(payload["window"]["events_in_window"], 3)
-            self.assertEqual(payload["window"]["events_before_window"], 3)
+            self.assertEqual(payload["window"]["events_before_window"], 4)
             attr = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
             self.assertEqual(attr["non_human_mutating"], 3)
             self.assertEqual(attr["attributed_to_named_agent"], 2)
@@ -317,7 +327,7 @@ class WindowAndAsffTests(unittest.TestCase):
                     self.assertNotEqual(r.returncode, 0)
                     self.assertIn("invalid --since", r.stdout + r.stderr)
 
-    def test_asff_finding_is_schema_valid_and_verifiable(self):
+    def test_asff_finding_has_required_fields_and_verifies(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             trail, agents = self._case(root)
@@ -361,6 +371,66 @@ class WindowAndAsffTests(unittest.TestCase):
             self.assertNotEqual(v.returncode, 0)
             self.assertIn("asff_mismatch", v.stdout)
 
+    def test_stale_asff_is_removed_on_rerun_and_verifies(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "stale"
+            r = whodid("analyze", str(trail), "--agents", str(agents),
+                       "--format", "asff", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue((out / "findings.asff.json").exists())
+            r2 = whodid("analyze", str(trail), "--agents", str(agents), "--out", str(out))
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertFalse((out / "findings.asff.json").exists(),
+                             "a run without ASFF must remove the stale ASFF file")
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertNotIn("asff_sha256", receipt)
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
+    def test_zero_denominator_window_and_active_scope_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail = root / "human.json"
+            trail.write_text(json.dumps({"Records": [
+                self._human("e-human", "2026-12-10T12:00:00Z")]}), encoding="utf-8")
+            agents = root / "agents.yml"
+            agents.write_text("roles:\n  - synth-alpha\n", encoding="utf-8")
+            out = root / "zero"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                       "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["window"]["events_in_window"], 1)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("Named coverage is not computable for this window", md)
+            self.assertIn("denominator 0", md)
+            self.assertNotIn("%", md)
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+            # Active scope that removes every non-human mutation keeps the loud error.
+            case_trail, case_agents = self._case(root)
+            scoped = whodid("incident", str(case_trail), "--agents", str(case_agents),
+                            "--exclude-role", "synth-alpha", "--exclude-role", "synth-beta",
+                            "--exclude-role", "synth-shared", "--out", str(root / "scoped-zero"))
+            self.assertNotEqual(scoped.returncode, 0)
+            self.assertIn("nothing left to analyse", (scoped.stdout + scoped.stderr).lower())
+
+    def test_old_receipt_without_window_and_asff_verifies(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "old"
+            r = whodid("analyze", str(trail), "--agents", str(agents), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertNotIn("window", receipt)
+            self.assertNotIn("asff_sha256", receipt)
+            # Also emulate an older receipt that predates build_id.
+            receipt.pop("build_id", None)
+            (out / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n",
+                                              encoding="utf-8")
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
     def test_analyze_accepts_asff_format(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -395,6 +465,10 @@ class WindowAndAsffTests(unittest.TestCase):
                            "--redact", "--format", "asff", "--out", str(root / "red-asff"))
             self.assertNotEqual(combo.returncode, 0)
             self.assertIn("cannot combine --redact with --format asff", combo.stdout + combo.stderr)
+            cand_asff = whodid("changes", str(trail), "--since", "7d", "--format", "asff",
+                               "--out", str(root / "cand-asff"))
+            self.assertNotEqual(cand_asff.returncode, 0)
+            self.assertIn("requires --agents", cand_asff.stdout + cand_asff.stderr)
 
 
 

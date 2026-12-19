@@ -67,11 +67,16 @@ and `verify` replays it. Events outside the window are outside the view.
 
 `--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
 findings (SchemaVersion `2018-10-08`) with one finding per unattributed non-human
-mutating management event in the view. Import it yourself with
-`aws securityhub batch-import-findings --findings file://findings.asff.json`;
-whodid makes no AWS call. ASFF output carries the AWS account ID that Security
-Hub requires, so `--redact` and `--format asff` cannot be combined. OCSF is not
-included in this release.
+mutating management event in the view. The output is shaped to the documented
+required fields; it is **not validated by Security Hub** here. Import is a
+customer-side step and is not a single-command import: Security Hub's
+`BatchImportFindings` accepts at most **100 findings per call**, so split larger
+arrays into chunks of 100 or fewer and import each chunk. Import each chunk in the
+region and AWS account named by its findings' `ProductArn` and `AwsAccountId` (one
+import per region for a multi-region export). `--format asff` requires `--agents`
+(named mode); `--redact` and `--format asff` cannot be combined because ASFF
+carries the account ID. whodid makes no AWS call. OCSF is not included in this
+release.
 
 ---
 

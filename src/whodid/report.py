@@ -306,8 +306,12 @@ def _asff_md(info: dict) -> list:
                 f"`{info.get('schema_version')}`): no unattributed non-human mutating management "
                 "events in scope.")
     return ["## Security Hub ASFF", "", body, "",
-            "Import is a customer-side step (`aws securityhub batch-import-findings --findings "
-            "file://findings.asff.json`); whodid makes no AWS call.", ""]
+            "Import is a customer-side step and is not a single-command import. Security Hub's "
+            "BatchImportFindings accepts at most 100 findings per call, so split larger arrays "
+            "into chunks of 100 or fewer. Import each chunk in the region and AWS account named "
+            "by the finding's ProductArn and AwsAccountId. The output is shaped to the documented "
+            "required ASFF fields and is not validated by Security Hub; whodid makes no AWS call. "
+            "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`.", ""]
 
 
 def _asff_html(info: dict) -> str:
@@ -325,8 +329,12 @@ def _asff_html(info: dict) -> str:
     return f"""
 <h2>Security Hub ASFF</h2>
 <p>{body}</p>
-<p>Import is a customer-side step (<code>aws securityhub batch-import-findings --findings
-file://findings.asff.json</code>); whodid makes no AWS call.</p>
+<p>Import is a customer-side step and is not a single-command import. Security Hub's
+BatchImportFindings accepts at most 100 findings per call, so split larger arrays into chunks
+of 100 or fewer. Import each chunk in the region and AWS account named by the finding's
+ProductArn and AwsAccountId. The output is shaped to the documented required ASFF fields and
+is not validated by Security Hub; whodid makes no AWS call. ASFF requires <code>--agents</code>
+(named mode) and cannot be combined with <code>--redact</code>.</p>
 """
 
 
@@ -343,7 +351,7 @@ def render_md(ctx: dict) -> str:
     ]
     if named and a.get("coverage") is None:
         lines += [
-            "**No non-human mutating management events in scope.** Named coverage is not computable for this view because the denominator is 0.",
+            "**Named coverage is not computable for this window: no non-human mutating management events (denominator 0).**",
             "",
         ]
     elif named:
@@ -509,8 +517,8 @@ def render_html(ctx: dict) -> str:
     if named and a.get("coverage") is None:
         number_block = (
             '<p class="big">not computable</p>'
-            '<p class="sub">No non-human mutating management events are in scope for this view; '
-            'named coverage has a zero denominator.</p>')
+            '<p class="sub">Named coverage is not computable for this window: no non-human '
+            'mutating management events (denominator 0).</p>')
     elif named and sc_h:
         we = sc_h.get("whole_export", {})
         w = we.get("non_human_mutating", 0)
