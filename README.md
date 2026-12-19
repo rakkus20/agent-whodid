@@ -14,19 +14,19 @@ events can be tied to one named agent, and writes a report you can hand to someo
 ## 60-second quickstart
 
 ```bash
-python -m pip install agent-whodid==0.2.0   # or: python -m pip install -e . (source)
+python -m pip install agent-whodid==0.1.5   # current PyPI release; or: python -m pip install -e . (source)
 whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 # Windows: start .\demo\report.html   |   macOS/Linux: open ./demo/report.html
 ```
 
-> **On PyPI.** Install the package **`agent-whodid`** — the console script is **`whodid`**:
+> **Release-pending (0.2.0).** The current PyPI release is **0.1.5**; the console script is **`whodid`**. Install the current release:
 >
 > ```bash
-> python -m pip install agent-whodid==0.2.0
+> python -m pip install agent-whodid==0.1.5
 > ```
 >
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
-> alternative (`python -m pip install -e .`); the sdist and wheel are built from the `v0.2.0` tag.
+> alternative (`python -m pip install -e .`). The 0.2.0 sdist and wheel will be built from the `v0.2.0` tag at release.
 
 Then on your own export:
 
