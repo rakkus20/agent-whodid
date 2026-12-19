@@ -1,6 +1,6 @@
 # agent-whodid 0.3.0 — changes, incident, Security Hub ASFF
 
-**Status:** **release-pending.** The current PyPI release is **0.1.5** (`agent-whodid`; console script `whodid`). 0.3.0 adds windowed commands (`changes`, `incident`) and Security Hub ASFF output; the attribution numbers are unchanged.
+**Status:** **release-pending.** The current PyPI release is **0.2.0** (`agent-whodid`; console script `whodid`). 0.3.0 adds windowed commands (`changes`, `incident`) and Security Hub ASFF output; the attribution numbers are unchanged.
 
 ## Changes since 0.2.0
 
