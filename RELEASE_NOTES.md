@@ -4,7 +4,7 @@
 
 ## Changes since 0.2.0
 
-- **AWS CLI `lookup-events` input:** the parser unwraps top-level `Events` documents from `aws cloudtrail lookup-events --output json`; each entry's `CloudTrailEvent` string or object is accepted. Malformed entries are skipped and counted in `bad_lines`; duplicate IDs are removed by normalisation. Existing `Records`/JSONL and `.json`/`.jsonl`/`.json.gz` behavior is unchanged. Console Event history JSON downloads are supported; CSV is not. The README has a local `lookup-events` recipe; whodid makes no AWS call.
+- **AWS CLI `lookup-events` input:** the parser unwraps top-level `Events` documents from `aws cloudtrail lookup-events --output json`; each entry's `CloudTrailEvent` string or object is accepted. Malformed entries are skipped and counted in `bad_lines`; duplicate IDs are removed by normalisation. Bare-array and JSONL wrappers are also unwrapped, and a top-level `NextToken` adds a pagination/truncation warning. Existing `Records`/JSONL and `.json`/`.jsonl`/`.json.gz` behavior is unchanged. Console Event history JSON downloads in the `Records` shape are accepted but not tested against a live download; CSV is not parsed. The README has a local `lookup-events` recipe; whodid makes no AWS call.
 - **`whodid changes --since 7d`** (default 7d) and **`whodid incident --since 2h`** (default 2h): windowed views of a supplied export. The window ends at the latest `eventTime` in the export; the report and receipt record its anchor, start, end and event counts, and `verify` replays it. The scope and redaction flags apply; `events_in_window` counts raw records before duplicate-ID removal. A non-scoped window with no non-human mutating management events reports named coverage as not computable (denominator 0) without a percentage; a scope that excludes every non-human mutating event keeps the existing "nothing left to analyse" error.
 - **Security Hub ASFF output:** `--format asff` on `analyze`, `changes` or `incident` adds `findings.asff.json`, a JSON array of ASFF SchemaVersion `2018-10-08` findings with one finding per unattributed non-human mutating management event. Field names were pinned from the AWS Security Hub documentation retrieved 2026-12-18; private product ARN `arn:aws:securityhub:<region>:<account>:product/<account>/default`; Resource `Type` `Other`. The output is **shaped to the documented required fields, not validated by Security Hub** and **was not imported**. Security Hub's `BatchImportFindings` accepts at most **100 findings per call**: split larger arrays into chunks of 100 or fewer, import in the region and AWS account named by `ProductArn`/`AwsAccountId` (one import per region), and expect a customer-side step rather than a single command. `--format asff` requires `--agents` (named mode); `--redact` and `--format asff` cannot be combined because ASFF carries the account ID. The findings include every unattributed non-human mutating management event in scope, including `service_linked` events. whodid makes no AWS call. OCSF is not included.
 - **"I ran it" hint** on stderr for `analyze`, `changes` and `incident` (links the general GitHub Discussions page, where the "I ran it" thread lives).
@@ -88,7 +88,7 @@ tool regression**.
 
 ## Tests and CI
 
-- **163 tests**, 1 known **local** skip:
+- **165 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.

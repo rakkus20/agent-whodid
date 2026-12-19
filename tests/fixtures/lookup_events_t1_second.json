@@ -72,8 +72,8 @@
         "eventVersion": "1.11",
         "userIdentity": {
           "type": "AssumedRole",
-          "principalId": "AIDAEXAMPLE:V10_CostSentinel",
-          "arn": "arn:aws:sts::123456789012:assumed-role/PlatformLogs/V10_CostSentinel",
+          "principalId": "AIDAEXAMPLE:demo-session-1",
+          "arn": "arn:aws:sts::123456789012:assumed-role/PlatformLogs/demo-session-1",
           "accessKeyId": "ASIAEXAMPLEKEY12345",
           "sessionContext": {
             "sessionIssuer": {

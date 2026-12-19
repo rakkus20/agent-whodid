@@ -172,6 +172,9 @@ class LookupEventsTests(unittest.TestCase):
         self.assertEqual(parsed["coverage"]["excluded_error_events"], 1)
         self.assertEqual(parsed["coverage"]["management_events"]["count"], 7)
         self.assertEqual(len({e["event_id"] for e in parsed["events"]}), 8)
+        self.assertTrue(any("NextToken" in w and "paginated" in w and "truncated" in w
+                            for w in parsed["coverage"]["warnings"]),
+                        parsed["coverage"]["warnings"])
 
     def test_lookup_wrapper_matches_records_shape(self):
         data = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
@@ -219,6 +222,27 @@ class LookupEventsTests(unittest.TestCase):
             self.assertEqual(manifest["total_events"], 2)
             self.assertEqual(manifest["bad_lines"], 5)
             self.assertEqual(manifest["files"][0]["events"], 2)
+
+    def test_bare_array_of_wrappers_unwraps(self):
+        data = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "events.json"
+            p.write_text(json.dumps(data["Events"]), encoding="utf-8")
+            records, _, manifest = parser.load_source(p)
+            self.assertEqual(len(records), 9)
+            self.assertEqual(manifest["total_events"], 9)
+            self.assertEqual(manifest["bad_lines"], 0)
+
+    def test_jsonl_wrappers_unwrap(self):
+        data = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "events.jsonl"
+            p.write_text("".join(json.dumps(item) + "\n" for item in data["Events"]),
+                         encoding="utf-8")
+            records, _, manifest = parser.load_source(p)
+            self.assertEqual(len(records), 9)
+            self.assertEqual(manifest["total_events"], 9)
+            self.assertEqual(manifest["bad_lines"], 0)
 
     def test_non_list_events_is_counted_bad(self):
         with tempfile.TemporaryDirectory() as d:

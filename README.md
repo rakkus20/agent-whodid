@@ -62,9 +62,9 @@ whodid reads local `.json`, `.jsonl` and `.json.gz` files, or a directory of the
 
 - **Trail log archives:** CloudTrail JSON with a top-level `Records` array, or per-event JSONL.
 - **AWS CLI `lookup-events` JSON:** output from `aws cloudtrail lookup-events --output json` has a top-level `Events` array; each item's `CloudTrailEvent` string or object is unwrapped.
-- **Console Event history downloads:** choose the **JSON** download; the CSV download is not parsed.
+- **Console Event history JSON downloads:** JSON downloads in the `Records` shape are accepted; this has not been tested against a live download. The CSV download is not parsed.
 
-Malformed lines or lookup entries are skipped and counted in `bad_lines`; duplicate `eventID` values are removed by normalisation.
+Wrappers in a bare array or JSONL are also unwrapped. Malformed lines or lookup entries are skipped and counted in `bad_lines`; duplicate `eventID` values are removed by normalisation. If the lookup-events document carries a top-level `NextToken`, whodid warns that the export may be paginated or truncated.
 
 whodid makes no AWS call. To create a local management-event export for one region and window, run the AWS CLI yourself:
 
