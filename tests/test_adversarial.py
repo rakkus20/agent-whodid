@@ -148,6 +148,87 @@ class IngestionTests(unittest.TestCase):
                 parser.load_source(p)
 
 
+class LookupEventsTests(unittest.TestCase):
+    """AWS CLI lookup-events JSON wrapper; fixture derives from T1_second shapes.
+
+    The fixture is synthetic: event shapes follow T1_second, while identities,
+    account IDs, session names and resource names are replaced.
+    """
+
+    FIXTURE = REPO / "tests" / "fixtures" / "lookup_events_t1_second.json"
+
+    def test_lookup_events_unwraps_string_and_object_and_dedups(self):
+        records, meta, manifest = parser.load_source(self.FIXTURE)
+        self.assertEqual(len(records), 9)
+        self.assertEqual(manifest["total_events"], 9)
+        self.assertEqual(manifest["bad_lines"], 0)
+        self.assertEqual(manifest["files"][0]["events"], 9)
+        self.assertEqual(records[0]["eventName"], "CreateBucket")
+        self.assertEqual(records[6]["eventName"], "CreateLogStream")
+        self.assertIsInstance(records[6]["userIdentity"], dict)
+        parsed = parser.normalise(records, meta, manifest)
+        self.assertEqual(len(parsed["events"]), 8)
+        self.assertEqual(parsed["coverage"]["duplicate_events"], 1)
+        self.assertEqual(parsed["coverage"]["excluded_error_events"], 1)
+        self.assertEqual(parsed["coverage"]["management_events"]["count"], 7)
+        self.assertEqual(len({e["event_id"] for e in parsed["events"]}), 8)
+
+    def test_lookup_wrapper_matches_records_shape(self):
+        data = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
+        inner = []
+        for item in data["Events"]:
+            raw = item["CloudTrailEvent"]
+            inner.append(json.loads(raw) if isinstance(raw, str) else raw)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "records.json"
+            p.write_text(json.dumps({"Records": inner}), encoding="utf-8")
+            records_lookup, _, manifest_lookup = parser.load_source(self.FIXTURE)
+            records_records, _, manifest_records = parser.load_source(p)
+            self.assertEqual(len(records_lookup), len(records_records))
+            one = parser.normalise(records_lookup, {}, manifest_lookup)
+            two = parser.normalise(records_records, {}, manifest_records)
+            self.assertEqual([e["event_id"] for e in one["events"]],
+                             [e["event_id"] for e in two["events"]])
+            self.assertEqual(one["coverage"]["duplicate_events"],
+                             two["coverage"]["duplicate_events"])
+            self.assertEqual(one["coverage"]["excluded_error_events"],
+                             two["coverage"]["excluded_error_events"])
+            self.assertEqual(one["coverage"]["management_events"]["count"],
+                             two["coverage"]["management_events"]["count"])
+
+    def test_malformed_lookup_entries_are_counted_not_fatal(self):
+        data = json.loads(self.FIXTURE.read_text(encoding="utf-8"))
+        valid_string = data["Events"][0]["CloudTrailEvent"]
+        valid_object = data["Events"][6]["CloudTrailEvent"]
+        self.assertIsInstance(valid_string, str)
+        self.assertIsInstance(valid_object, dict)
+        payload = {"Events": [
+            {"CloudTrailEvent": valid_string},
+            {"EventId": "missing-cloudtrail-event"},
+            {"CloudTrailEvent": "{not valid json"},
+            {"CloudTrailEvent": 42},
+            "not-an-object",
+            {"CloudTrailEvent": {}},
+            {"CloudTrailEvent": valid_object},
+        ]}
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "lookup.json"
+            p.write_text(json.dumps(payload), encoding="utf-8")
+            records, _, manifest = parser.load_source(p)
+            self.assertEqual(len(records), 2)
+            self.assertEqual(manifest["total_events"], 2)
+            self.assertEqual(manifest["bad_lines"], 5)
+            self.assertEqual(manifest["files"][0]["events"], 2)
+
+    def test_non_list_events_is_counted_bad(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "lookup.json"
+            p.write_text(json.dumps({"Events": {"not": "a list"}}), encoding="utf-8")
+            records, _, manifest = parser.load_source(p, allow_empty=True)
+            self.assertEqual(records, [])
+            self.assertEqual(manifest["bad_lines"], 1)
+
+
 class VerifyTests(unittest.TestCase):
     def _demo(self, tmp: str) -> Path:
         out = Path(tmp) / "run"

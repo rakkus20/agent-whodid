@@ -2,7 +2,9 @@
 
 Handles what a real S3 export looks like: nested directories, `.json`, `.jsonl`
 and `.json.gz`, UTF-8 BOMs, and JSONL whose first key is `eventVersion` rather
-than `eventID`. Bad records are counted, never fatal; zero records is fatal.
+than `eventID`. It also unwraps AWS CLI `cloudtrail lookup-events --output json`
+documents (top-level `Events`, each with a `CloudTrailEvent` string or object).
+Bad records are counted, never fatal; zero records is fatal.
 """
 
 from __future__ import annotations
@@ -197,6 +199,27 @@ def _read_text(p: Path) -> str:
     return raw.decode("utf-8-sig", errors="replace")
 
 
+def _unwrap_lookup_events(items: list) -> tuple:
+    """Unwrap AWS CLI lookup-events entries; return (records, malformed_entries)."""
+    records, bad = [], 0
+    for item in items:
+        if not isinstance(item, dict):
+            bad += 1
+            continue
+        raw = item.get("CloudTrailEvent")
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                bad += 1
+                continue
+        if not isinstance(raw, dict) or not raw:
+            bad += 1
+            continue
+        records.append(raw)
+    return records, bad
+
+
 def _records_from_text(text: str) -> tuple:
     """Return (records, bad_lines). Sniffs JSON document vs JSONL by content."""
     stripped = text.strip()
@@ -213,6 +236,10 @@ def _records_from_text(text: str) -> tuple:
         try:
             doc = json.loads(stripped)
             if isinstance(doc, dict):
+                if "Events" in doc:
+                    if isinstance(doc["Events"], list):
+                        return _unwrap_lookup_events(doc["Events"])
+                    return [], 1
                 if isinstance(doc.get("Records"), list):
                     return doc["Records"], 0
                 if any(k in doc for k in ("eventID", "eventName", "eventVersion")):
@@ -233,7 +260,14 @@ def _records_from_text(text: str) -> tuple:
             bad += 1
             continue
         if isinstance(obj, dict):
-            if isinstance(obj.get("Records"), list):
+            if "Events" in obj:
+                if isinstance(obj["Events"], list):
+                    recs, nbad = _unwrap_lookup_events(obj["Events"])
+                    records.extend(recs)
+                    bad += nbad
+                else:
+                    bad += 1
+            elif isinstance(obj.get("Records"), list):
                 records.extend(obj["Records"])
             else:
                 records.append(obj)

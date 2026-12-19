@@ -38,6 +38,7 @@ INCLUDE = [
     "MANIFEST.in",
     "tests/oracle/cases.json",
     "tests/test_adversarial.py",
+    "tests/fixtures/lookup_events_t1_second.json",
     "tests/test_scope.py",
     "tests/test_release.py",
     "src/whodid/scan.py",

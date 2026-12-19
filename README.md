@@ -27,6 +27,12 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 >
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
 > alternative (`python -m pip install -e .`); the sdist and wheel are built from the release tag.
+>
+> If you use `uv`, the synthetic demo can be run without a separate install:
+>
+> ```bash
+> uvx --from agent-whodid whodid demo --out ./demo
+> ```
 
 Then on your own export:
 
@@ -47,6 +53,32 @@ roles:
 **Without `agents.yml`** the tool runs in **candidate mode**: it prints *no percentage*,
 lists how many distinct non-human roles it saw, and states that named coverage is not
 computable. It will not guess a number and call it coverage.
+
+---
+
+## Export formats and a local `lookup-events` recipe
+
+whodid reads local `.json`, `.jsonl` and `.json.gz` files, or a directory of them.
+
+- **Trail log archives:** CloudTrail JSON with a top-level `Records` array, or per-event JSONL.
+- **AWS CLI `lookup-events` JSON:** output from `aws cloudtrail lookup-events --output json` has a top-level `Events` array; each item's `CloudTrailEvent` string or object is unwrapped.
+- **Console Event history downloads:** choose the **JSON** download; the CSV download is not parsed.
+
+Malformed lines or lookup entries are skipped and counted in `bad_lines`; duplicate `eventID` values are removed by normalisation.
+
+whodid makes no AWS call. To create a local management-event export for one region and window, run the AWS CLI yourself:
+
+```bash
+aws cloudtrail lookup-events \
+  --region us-east-1 \
+  --start-time 2026-12-08T00:00:00Z \
+  --end-time 2026-12-15T00:00:00Z \
+  --output json > lookup-events.json
+
+whodid analyze ./lookup-events.json --agents ./agents.yml --out ./out
+```
+
+Leave the CLI's default pagination enabled for a complete result set. `lookup-events` returns management events from the last 90 days; the JSON can contain account IDs, ARNs, session names and object keys, so keep it local. On Windows PowerShell, write the JSON with `Out-File -Encoding utf8` rather than `>`, because `>` can produce UTF-16.
 
 ---
 
