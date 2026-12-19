@@ -1,6 +1,6 @@
 # agent-whodid 0.2.0 — invertibility classification
 
-**Status:** **release-pending.** The current PyPI release is **0.1.5** (`agent-whodid`; console script `whodid`). 0.2.0 adds one report section and changes no numbers.
+**Status:** **released.** **0.2.0** is live on PyPI (`agent-whodid`; console script `whodid`), published **19 December 2026 UTC**; **0.1.5** is the prior release. 0.2.0 adds one report section and changes no numbers.
 
 ## Changes since 0.1.5
 
