@@ -65,8 +65,8 @@ tool regression**.
 - **The control covers unscoped figures only.**
 - **Real-export check for 0.2.0:** the second real export was re-run in the 0.2.0
   readiness check; invertibility is 0 A / 5 B / 3 C / 0 D / 0 U and coverage is
-  unchanged at 1.49 %. The earlier validation runs used v0.1.1 (and control
-  v0.1.0).
+  unchanged at 1.49 %. The earlier validation runs used v0.1.0 (first) and v0.1.1
+  (second and control).
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
