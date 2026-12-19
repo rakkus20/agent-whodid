@@ -31,10 +31,10 @@ s3.list_buckets()
 
 **Illustrative example; not the exact command used in the December 2026 test.**
 
-The December 2026 test ran as the AWS account root user in CloudShell (the STS
-caller ARN ended in `:root`; not a root shell). The root user was used for test
-events; run agents under non-root credentials. **AWS CLI and other SDKs were
-not tested in that capture**; do not assume the tag appears there.
+The December 2026 test was run from CloudShell under a single account-level
+identity (root); other identities are untested. Run agents under non-root
+credentials. **AWS CLI and other SDKs were not tested in that capture**; do not
+assume the tag appears there.
 
 In that capture, `app/` appeared in **6 of 50** CloudTrail events across two Boto3
 sessions. This is a count, not a coverage rate. The CLI calls in that capture
@@ -106,9 +106,10 @@ before choosing an id.
   it cannot establish which agent in a shared role made a call.
 - **No change to `whodid` results.** This guide does not name agents and does not
   change any attribution or coverage figure.
-- **Limits of the December 2026 test.** It ran as the AWS account root user in
-  CloudShell. Beyond the tested Boto3 calls it is untested; other roles, regions,
-  services and SDK versions are unrecorded. The label may be absent or overwritten,
+- **Limits of the December 2026 test.** It was tested from CloudShell under a
+  single account-level identity (root); other identities are untested. Beyond the
+  tested Boto3 calls it is untested; other roles, regions, services and SDK
+  versions are unrecorded. The label may be absent or overwritten,
   and per-call coverage was not measured. A caller can set any value, including
   another id.
 - **Visible to CloudTrail readers.** The value is written to CloudTrail and can

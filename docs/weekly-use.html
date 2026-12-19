@@ -36,12 +36,15 @@
 <p>When a role or session is shared, the report shows the limit. It does not guess a named agent for that event.</p>
 <h2>Install and try the synthetic sample</h2>
 <pre><code class="language-bash">python -m pip install agent-whodid
-whodid demo --out ./demo
-whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week</code></pre>
+whodid demo --out ./demo</code></pre>
 <p>If you use <code>uv</code>, the same synthetic demo can be run without a separate install:</p>
 <pre><code class="language-bash">uvx --from agent-whodid whodid demo --out ./demo</code></pre>
 <p><code>demo</code> writes a synthetic trail and a sample <code>agents.yml</code>; this is a practice run, not an analysis of your account. No AWS credentials are needed. Read the generated synthetic demo report: <a href="sample-report.html">sample-report.html</a> (also <a href="sample-report.md">Markdown</a>); it opens without install and contains demo data.</p>
-<h2>Run it on your export</h2>
+<h2>v0.3.0 (after release): weekly changes view</h2>
+<p><code>whodid changes</code> is planned for v0.3.0 and is not in the current 0.2.0 package. After release, install <code>agent-whodid&gt;=0.3.0</code> and run:</p>
+<pre><code class="language-bash">whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week</code></pre>
+<h2>v0.3.0 (after release): run it on your export</h2>
+<p>Requires v0.3.0. <code>pip install agent-whodid</code> installs 0.2.0 until release.</p>
 <pre><code class="language-bash">whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
 whodid verify ./weekly-report</code></pre>
 <p><code>agents.yml</code> is a local list of the role names that are your named agents. It takes role names, not ARNs, and is not copied into a redacted output:</p>
@@ -52,7 +55,8 @@ whodid verify ./weekly-report</code></pre>
 <ul><li><strong>The number:</strong> attributed non-human mutating management events divided by all non-human mutating management events in the view. Scoped runs also show the whole-export number beside the scoped one.</li><li><strong>The reasons:</strong> <code>shared_role</code>, <code>shared_session</code>, <code>unknown_principal</code>, <code>service_linked</code>, <code>no_session</code>, and (in candidate mode) <code>candidate</code>.</li><li><strong>Roles and sessions:</strong> where attribution succeeds or stops.</li><li><strong>The window:</strong> the anchor <code>eventTime</code>, start, end and event counts.</li><li><strong>Limits and verification:</strong> what the export cannot show, and how to replay the receipt with <code>verify</code>.</li></ul>
 <p>Attributed means the role is listed in <code>agents.yml</code> and no sibling-session fan-out was flagged. It does not verify that the agent performed the action.</p>
 <p>Without <code>agents.yml</code>, whodid runs in candidate mode, reports the distinct non-human roles it saw, and prints no percentage. It will not guess a number and call it coverage.</p>
-<h2>Weekly recipe and cron</h2>
+<h2>v0.3.0 (after release): weekly recipe and cron</h2>
+<p>Requires v0.3.0. The recipe and optional flags use the <code>changes</code> command.</p>
 <p>Refresh your own export before running the tool. The window anchors on the export's latest <code>eventTime</code>, not on wall-clock time.</p>
 <p><code>run-weekly.sh</code>:</p>
 <pre><code class="language-bash">#!/usr/bin/env bash
@@ -69,7 +73,7 @@ printf &#x27;%s\n&#x27; &quot;$OUT&quot;</code></pre>
 <p>Cron entry (run after your export refresh; use absolute paths for the tool and script, and protect the output directory):</p>
 <pre><code class="language-cron">0 7 * * 1 /usr/local/bin/run-weekly.sh /path/to/cloudtrail-export &gt;&gt; /var/log/whodid-weekly.log 2&gt;&amp;1</code></pre>
 <p>The cron line does not refresh the export; a stale export reports a stale week. On Windows, run the same <code>whodid</code> commands from Task Scheduler. <code>--since</code> accepts positive durations such as <code>1d</code>, <code>7d</code> and <code>14d</code>; the default for <code>changes</code> is <code>7d</code>.</p>
-<p>Optional flags:</p>
+<p>Optional flags (v0.3.0, after release):</p>
 <pre><code class="language-bash">whodid changes ./export --agents ./agents.yml --since 7d --format asff --out ./out
 whodid changes ./export --agents ./agents.yml --since 7d --exclude-plumbing --out ./out</code></pre>
 <p><code>--format asff</code> adds a <code>findings.asff.json</code> array for AWS Security Hub CSPM. It is shaped to the documented required fields; it is not validated by AWS Security Hub CSPM and is not submitted there. A file can hold more than the 100-finding <code>BatchImportFindings</code> limit; split larger arrays before import. ASFF output requires <code>--agents</code> and cannot be combined with <code>--redact</code>.</p>
@@ -80,7 +84,7 @@ whodid changes ./export --agents ./agents.yml --since 7d --exclude-plumbing --ou
 <h2>Limits</h2>
 <ul><li><strong>Management events; not a complete record.</strong> Data events are reported separately when the trail logged them, and do not enter the management denominator.</li><li><strong>The export bounds the answer.</strong> One export, its accounts, regions and window. There is no multi-account merge in v0.3.0.</li><li><strong>A stale export reports a stale week:</strong> the window ends at the export's latest <code>eventTime</code>; refresh the export before the run.</li><li><strong>Attribution depends on roles and sessions.</strong> Shared roles and shared sessions reduce attribution; the 60-second fan-out rule is a heuristic and can be evaded.</li><li><strong>Principals classed as human (including IAM users, even when used by automation) are outside the denominator.</strong> Root, federated and SSO principals are classed human.</li><li><strong>The percentage is arithmetic over the supplied records.</strong> It is not a claim about intent, security or business impact, and it is not an audit opinion.</li><li><strong>The receipt is local and unanchored.</strong> <code>verify</code> recomputes the run and checks edits to artifacts after issuance; it does not establish that the underlying logs are true, and it is not a cryptographic signature.</li><li><strong>ASFF is a finding-shaped output.</strong> It is not AWS Security Hub CSPM validation or submission; importing is a customer-side step.</li><li><strong>A weekly read is not monitoring or response.</strong> whodid does not watch the account, call AWS, prevent changes, or perform remediation.</li></ul>
 <h2>Links</h2>
-<ul><li><a href="method.html">Method and definitions</a> â€” measurement definition v0.1</li><li><a href="proof.html">What the two real exports showed</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="i-ran-it.html">I ran it: report template</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+<ul><li><a href="method.html">Method and definitions</a> — measurement definition v0.1</li><li><a href="proof.html">What the two real exports showed</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="i-ran-it.html">I ran it: report template</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
 </main>
 <footer class="site-footer">
   <div class="site-footer-inner">

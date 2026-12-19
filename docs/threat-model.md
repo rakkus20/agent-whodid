@@ -9,7 +9,7 @@ The product security policy is
 [SECURITY.md](https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md).
 
 ```text
-[ local CloudTrail export ] -> [ whodid on your host ] -> [ local report / receipt / bundle / optional ASFF ]
+[ local CloudTrail export ] -> [ whodid on your host ] -> [ local report / receipt / bundle / optional ASFF (v0.3.0) ]
 ```
 
 The operator's host, input files and output directory are inside the trust
@@ -20,7 +20,7 @@ is complete, or that the host is trustworthy.
 
 - **Input:** CloudTrail export files and an optional `agents.yml` role list. These
   contain account, role, session, resource and time metadata.
-- **Output:** reports, receipts, `bundle.json`, optional `findings.asff.json` and
+- **Output:** reports, receipts, `bundle.json`, optional `findings.asff.json` (v0.3.0) and
   normalised event data under the output directory. Unredacted output can carry
   account IDs, ARNs, session names and object keys.
 - **Tool:** the installed package, its source, the Python runtime and the host.
@@ -36,7 +36,7 @@ is complete, or that the host is trustworthy.
 | **Untrusted text in records** | Event names can contain instruction-like text, control characters or HTML; the HTML report escapes event names (committed test). Session names are not rendered in report.html; role names and other record fields remain untrusted data. whodid does not execute record content. | Treat report content as untrusted data. A reader can still be misled by prompt-injection text. whodid calls no LLM. |
 | **Unanchored receipt** | `verify` recomputes from the input and checks artifact hashes, but a party that can rewrite the output can also rewrite the receipt. The receipt is not a signature and is not anchored to a provider source. | Retain the receipt and input hash in a separate channel; compare input root SHA-256; use `verify` on a trusted host; do not treat the receipt as proof of log origin. |
 | **Redaction and sharing** | Raw exports and unredacted reports can expose account IDs, ARNs, session names and object keys. `--redact` aliases role and session names and omits `agents.yml`; secret-named fields are replaced during parsing. ASFF output cannot be combined with `--redact`. | Inspect every shareable file; prefer the report template fields, `bundle.json` and a redacted run; do not post raw exports in public threads. Redaction is a sharing aid, not a guarantee about every field. |
-| **Supply chain** | A tampered package, install path or Python runtime can change results. whodid has no runtime dependencies, no network at runtime, no auto-update and no telemetry; the package is source plus a pure-Python wheel. | Install from the documented package source; verify release assets and checksums when published; review the source; use the release and CI gates. No third-party security review has been performed. |
+| **Supply chain** | A tampered package, install path or Python runtime can change results. whodid has no runtime dependencies, no network at runtime, no auto-update and no telemetry; the package is source plus a pure-Python wheel. | Install from the documented package source; verify release assets and checksums when published; review the source; use the project's CI checks. No third-party security review has been performed. |
 | **Attribution evasion** | Shared roles, shared sessions and timing changes degrade attribution. The 60-second fan-out rule is a heuristic and can be evaded. | Read the reasons and limits; treat low coverage as a finding about identity hygiene, not as proof of no agent activity. |
 | **Local resource use** | Very large exports, compressed `.json.gz` files (decompression bombs), and directory or symlink inputs can consume local CPU, memory and disk or reach unexpected files. | Run on a host sized for the input; use trusted local paths; inspect compressed and directory inputs before running; keep the output directory under your controls. There is no network or remote service involved. |
 

@@ -2,14 +2,14 @@
 
 **Measurement definition:** v0.1 (January 2027; this page). This is a versioned
 definition, not a product release number.
-**Product:** `whodid` v0.3.0. **Current PyPI release:** 0.2.0; `changes` and `incident` are planned for 3 January 2027.
+**Current PyPI release:** 0.2.0; `changes` and `incident` are planned for 3 January 2027.
 **Attribution JSON schema string:** `attribution.json` in v0.3.0 carries
 `"schema": "whodid-attribution/2"`. This schema string is separate from the
 measurement-definition version; it names the shape of the JSON output, not the
 definitions on this page.
 
-The allowed public claim is narrow: whodid starts from the account log and lists
-agent mutations that cannot be attributed to a named agent from the log alone.
+In short: whodid starts from the account log and lists non-human mutations that
+cannot be attributed to a named agent from the log alone.
 CloudTrail management events; not a complete record.
 
 ## Inputs and the unit of measure
@@ -88,7 +88,7 @@ heuristic; a principal can vary names or timing and avoid it.
 `unknown_principal`, `service_linked`, `no_session` and (candidate mode)
 `candidate`.
 
-## Windows in v0.3.0
+## Planned: Windows in v0.3.0
 
 `whodid changes` defaults to `--since 7d`; `whodid incident` defaults to
 `--since 2h`. `--since` accepts positive `<n><s|m|h|d|w>` durations.
@@ -118,7 +118,7 @@ explicit anchor or `--until` flag.
 - `verify` — recomputes the run and checks artifacts; it is not a claim that the
   underlying logs are true.
 
-## ASFF and OCSF status in v0.3.0
+## Planned: ASFF and OCSF status in v0.3.0
 
 **ASFF.** `--format asff` on `analyze`, `changes` or `incident` writes
 `findings.asff.json`, a JSON array with one ASFF finding per unattributed
@@ -142,7 +142,7 @@ customer-side step.
 
 ## Test-vector pointers
 
-Repository paths in the v0.3.0 tree:
+Repository paths (these exist in the v0.3.0 source, not the 0.2.0 release):
 
 - `tests/oracle/cases.json` — hand-computed oracle written from the rules, not
   produced by the generator. Cases cover an unlisted role, fan-out at exactly 60
@@ -157,9 +157,7 @@ Repository paths in the v0.3.0 tree:
   `tests/test_release.py` — unit, scope, adversarial, integration, release and
   public-claims checks.
 
-The reference figures for the Run 2 real export are 1.49 / 33.33 / 20.51; the
-`t1_shape` fixture values (0.0154, 0.3810, 0.3636) match Run 1, not Run 2. The
-[proof page](proof.html) gives the counts and limits.
+The [proof page](proof.html) gives the counts and limits.
 
 ## Limits
 

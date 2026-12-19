@@ -32,6 +32,8 @@ unanchored and is not proof that the underlying logs are true.
 
 ## Run the 2-hour view
 
+Requires v0.3.0. `pip install agent-whodid` installs 0.2.0 until release.
+
 ```bash
 python -m pip install agent-whodid
 whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
@@ -71,6 +73,8 @@ determine intent, business impact, data-plane effects, endpoint activity or
 whether a person authorised an action.
 
 ## If you use Security Hub CSPM
+
+Requires v0.3.0.
 
 ```bash
 whodid incident ./export.json --agents ./agents.yml --since 2h --format asff --out ./incident-view

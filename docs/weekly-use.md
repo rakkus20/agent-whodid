@@ -32,7 +32,6 @@ named agent for that event.
 ```bash
 python -m pip install agent-whodid
 whodid demo --out ./demo
-whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week
 ```
 
 If you use `uv`, the same synthetic demo can be run without a separate install:
@@ -46,7 +45,18 @@ not an analysis of your account. No AWS credentials are needed. Read the generat
 synthetic demo report: [sample-report.html](sample-report.html) (also
 [Markdown](sample-report.md)); it opens without install and contains demo data.
 
-## Run it on your export
+## v0.3.0 (after release): weekly changes view
+
+`whodid changes` is planned for v0.3.0 and is not in the current 0.2.0 package.
+After release, install `agent-whodid>=0.3.0` and run:
+
+```bash
+whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week
+```
+
+## v0.3.0 (after release): run it on your export
+
+Requires v0.3.0. `pip install agent-whodid` installs 0.2.0 until release.
 
 ```bash
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
@@ -83,7 +93,9 @@ Without `agents.yml`, whodid runs in candidate mode, reports the distinct
 non-human roles it saw, and prints no percentage. It will not guess a number and
 call it coverage.
 
-## Weekly recipe and cron
+## v0.3.0 (after release): weekly recipe and cron
+
+Requires v0.3.0. The recipe and optional flags use the `changes` command.
 
 Refresh your own export before running the tool. The window anchors on the
 export's latest `eventTime`, not on wall-clock time.
@@ -115,7 +127,7 @@ The cron line does not refresh the export; a stale export reports a stale week.
 On Windows, run the same `whodid` commands from Task Scheduler. `--since` accepts
 positive durations such as `1d`, `7d` and `14d`; the default for `changes` is `7d`.
 
-Optional flags:
+Optional flags (v0.3.0, after release):
 
 ```bash
 whodid changes ./export --agents ./agents.yml --since 7d --format asff --out ./out
@@ -169,7 +181,7 @@ send.
 
 ## Links
 
-- [Method and definitions](method.html) â€” measurement definition v0.1
+- [Method and definitions](method.html) — measurement definition v0.1
 - [What the two real exports showed](proof.html)
 - [The incident view, once you have the export](incident.html)
 - [Threat model](threat-model.html) and the product [SECURITY.md](https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md)

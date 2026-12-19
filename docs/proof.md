@@ -47,7 +47,7 @@ exclude failed events:** records with an `errorCode` are not counted. Run 1's to
 version is from its run summary; its receipt predates the `build_id` field. Run 2's
 receipt records `build_id` `0.1.1+3aacc917e5f3`. Both `agents.yml` files list two
 roles. The historical figures above were produced by whodid v0.1.0 (Run 1) and
-v0.1.1 (Run 2); the separate v0.3.0 rerun is reported below. v0.1.0 supported
+v0.1.1 (Run 2). v0.1.0 supported
 the `--exclude-plumbing` and `--exclude-role` flags used for the Run 1 scoped
 figures; both run summaries record `us-east-1`. The gap between mutating events
 and the denominator is human-classed principals (Run 1: 853 - 519 = 334; Run 2:
@@ -58,9 +58,8 @@ about 24 hours.
 four-event list (`UpdateInstanceInformation`, `CreateLogStream`,
 `PutRetentionPolicy`, `PutMetricData`) defined on the [method page](method.html). The
 'two platform roles' are the two roles that generated the heartbeat and
-log-stream mutations in this account. The scope-fix pass (Codex, 13 Dec 2026)
-selected the two scoped exclusion sets after Run 1; they were not pre-registered
-before the export.
+log-stream mutations in this account. The project selected the two scoped exclusion sets after Run 1 (13 Dec 2026);
+they were not pre-registered before the export.
 
 ## Control rerun
 
@@ -69,15 +68,6 @@ The control rerun shows v0.1.1 reproduces the Run 1 figures on the same export:
 export processed by the later tool version; it is a regression control, not
 another account or window.
 
-## v0.3.0 rerun
-
-On 19 December 2026 UTC, whodid v0.3.0 (build `0.3.0+a117e3af3dc7`) was rerun
-privately on both exports. It reproduced the counts: whole-export 8/519 = 1.54 %
-(Run 1) and 8/538 = 1.49 % (Run 2); plumbing-scoped 8/21 = 38.10 % and
-8/24 = 33.33 %; two-platform-role-scoped 8/22 = 36.36 % and 8/39 = 20.51 %.
-Whole-export and both scoped views verified (`verify` ok; no problems). These
-current-version results are separate from the historical v0.1.0/v0.1.1 figures and
-do not change the frozen historical numbers.
 
 ## How to read the numbers
 
