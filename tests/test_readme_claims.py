@@ -4,8 +4,9 @@ Two distinct things are checked here, and they are kept apart on purpose:
 
   * Release consistency (does NOT read README): the version in pyproject.toml
     equals whodid.__version__.
-  * README claims: Python floor, the published-PyPI install command + project URL,
-    the release-pending marker when the tree is ahead of PyPI, and the test-family line.
+  * README claims: Python floor, the unpinned PyPI install command + project URL,
+    version-neutral install text, and the test-family line. Release-specific status
+    belongs in RELEASE_NOTES.md, not README.md.
 
 The README family line is the comment on the unittest command:
     python -m unittest discover -s tests -v   # unit, integration, ...
@@ -32,11 +33,6 @@ FAMILY_MAP = {"unit": "whodid", "integration": "integration",
 # one file is exempt until the release notes name it. The exemption is asserted
 # below so it cannot quietly widen.
 EXEMPT_FAMILIES = {"readme_claims"}
-
-# The latest release actually published on PyPI. Update this constant when the
-# next release is published; the README must move with it (see the test below).
-PUBLISHED_ON_PYPI = "0.1.5"
-
 
 def readme_family_line(text: str) -> str:
     """Return the comment on the unittest-discover line, e.g. 'unit, integration'."""
@@ -74,32 +70,26 @@ class ReadmeClaimsTests(unittest.TestCase):
         return m.group(1)
 
     def test_readme_pypi_claims(self):
-        # The README may lag the version in this tree: installs must name the
-        # published PyPI release, and an unpublished version must be marked
-        # release-pending rather than offered as an install.
+        # README install claims are version-neutral so the same text is correct
+        # before and after a release. Release-specific status lives in the notes.
         name = self._project_name()
-        want_current = f"pip install {name}=={PUBLISHED_ON_PYPI}"
-        self.assertIn(want_current, self.readme,
-                      f"README must show the published install: {want_current!r}")
+        want = f"pip install {name}"
+        self.assertIn(want, self.readme, f"README must show the install: {want!r}")
+        self.assertNotRegex(
+            self.readme, rf"pip install {re.escape(name)}==",
+            "README install must stay unpinned (version-neutral), not claim a specific release",
+        )
         self.assertIn(f"https://pypi.org/project/{name}/", self.readme,
                       "README must link the PyPI project page")
         low = self.readme.lower()
         norm = re.sub(r"\s+", " ", low)
-        self.assertNotIn("not yet on pypi", norm, "README must no longer say not yet on PyPI")
-        self.assertNotIn("not on pypi", norm, "README must no longer say not on PyPI")
+        self.assertNotIn("not yet on pypi", norm, "README must not say not yet on PyPI")
+        self.assertNotIn("not on pypi", norm, "README must not say not on PyPI")
         self.assertNotIn("test.pypi.org", low, "README must not point at TestPyPI")
         self.assertNotIn("testpypi pre-release", norm,
-                         "README must no longer call it a TestPyPI pre-release")
-        if whodid.__version__ == PUBLISHED_ON_PYPI:
-            self.assertNotIn("release-pending", low,
-                             "a published version must not be marked release-pending")
-        else:
-            self.assertIn("release-pending", low,
-                          "a version ahead of PyPI must be marked release-pending")
-            self.assertNotIn(f"pip install {name}=={whodid.__version__}", self.readme,
-                             "README must not offer an install of an unpublished version")
-            self.assertIn(whodid.__version__, self.readme,
-                          "README must name the pending version")
+                         "README must not call it a TestPyPI pre-release")
+        self.assertNotIn("release-pending", low,
+                         "README is version-neutral; release-pending belongs in RELEASE_NOTES")
         # The console script is what a reader runs: documented in README and pyproject.
         self.assertIn("whodid demo", self.readme, "README must show the console script in use")
         self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")

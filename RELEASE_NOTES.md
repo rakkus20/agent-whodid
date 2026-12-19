@@ -9,9 +9,10 @@
   successful, non-read-only management** mutation into A (inverse call derivable,
   additive only), B (inverse call derivable, the resource can accumulate state),
   C (prior state not in the record), D (cannot be derived), or U (unclassified).
-  The table is keyed on `eventSource` + `eventName` and holds **six entries verified
-  against the real export** (`CreateBucket`, `DeleteBucket`, `CreateTable`,
-  `DeleteTable`, `CreateTopic`, `DeleteTopic`); everything else is U.
+  The table is keyed on `eventSource` + `eventName` and holds **six entries**, all six
+  event types present in the second real export (`CreateBucket`, `DeleteBucket`,
+  `CreateTable`, `DeleteTable`, `CreateTopic`, `DeleteTopic`); each entry's
+  `requestParameters` was checked against that export. Everything else is U.
   **No execution plan, no inverse API calls, no recovery promise.** On the second
   real export the result is 0 A / 5 B / 3 C / 0 D / 0 U, and the coverage numbers
   (1.49 % whole, 33.33 % and 20.51 % scoped) are unchanged.
