@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two real exports and a control rerun — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.2.0.</strong> v0.3.0 is planned for 3 January 2027 and adds the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>Two real exports and a control rerun</h1>
+<p><strong>whodid counts non-human mutations. Non-human does not mean AI agent.</strong></p>
+<p><strong>The unattributed events are non-human principals the log can't tie to a named agent. They may include CI, automation, service and platform roles, and may include agents whose roles were not listed in <code>agents.yml</code>. They are not all AI agents.</strong></p>
+<p><strong>What this shows.</strong> Two real CloudTrail exports from the project's test/trading account were analysed. In Run 1, <code>whodid</code> attributed 8 of 519 non-human mutating management events to named agents: <strong>1.54 %</strong> whole-export coverage. In Run 2, it attributed 8 of 538: <strong>1.49 %</strong> whole-export coverage, with <strong>33.33 %</strong> (8/24) with platform plumbing excluded and <strong>20.51 %</strong> (8/39) with two platform roles excluded. A control rerun of v0.1.1 on the Run 1 export reproduced 8/519 = 1.54 %.</p>
+<p>These are real measurements from one account and limited windows. They are <strong>not market proof</strong>, not a benchmark and not an audit opinion.</p>
+<h2>The numbers</h2>
+<table><thead><tr><th>Measure</th><th>Run 1 (13 Dec 2026)</th><th>Run 2 (15 Dec 2026)</th></tr></thead><tbody>
+<tr><td>CloudTrail records</td><td>10,215</td><td>8,557</td></tr>
+<tr><td>Start–end eventTime (UTC)</td><td>2026-12-12T05:00:11Z to 2026-12-13T04:57:13Z</td><td>2026-12-14T01:05:22Z to 2026-12-15T01:03:46Z</td></tr>
+<tr><td>Mutating events</td><td>853</td><td>589</td></tr>
+<tr><td>Non-human mutating management denominator</td><td>519</td><td>538</td></tr>
+<tr><td>Attributed to named agents</td><td>8</td><td>8</td></tr>
+<tr><td>Listed roles in <code>agents.yml</code></td><td>2</td><td>2</td></tr>
+<tr><td>Tool version</td><td><code>v0.1.0</code></td><td><code>v0.1.1</code> (<code>0.1.1+3aacc917e5f3</code>)</td></tr>
+<tr><td>Whole-export coverage</td><td><strong>1.54 %</strong> (8/519)</td><td><strong>1.49 %</strong> (8/538)</td></tr>
+<tr><td>Platform plumbing excluded</td><td>8/21 = 38.10 %</td><td>8/24 = <strong>33.33 %</strong></td></tr>
+<tr><td>Two platform roles excluded</td><td>8/22 = 36.36 %</td><td>8/39 = <strong>20.51 %</strong></td></tr>
+</tbody></table>
+<p><strong>Named-mode reason counts:</strong></p>
+<table><thead><tr><th>Reason</th><th>Run 1</th><th>Run 2</th></tr></thead><tbody>
+<tr><td><code>attributed</code></td><td>8</td><td>8</td></tr>
+<tr><td><code>shared_role</code></td><td>502</td><td>524</td></tr>
+<tr><td><code>shared_session</code></td><td>0</td><td>0</td></tr>
+<tr><td><code>unknown_principal</code></td><td>8</td><td>2</td></tr>
+<tr><td><code>service_linked</code></td><td>1</td><td>4</td></tr>
+<tr><td><code>no_session</code></td><td>0</td><td>0</td></tr>
+</tbody></table>
+<p>Run 2 is the latest run. The scoped figures depend on the exclusion set and are shown beside the whole-export figure; they are not a replacement for it. <strong>Mutating events exclude failed events:</strong> records with an <code>errorCode</code> are not counted. Run 1's tool version is from its run summary; its receipt predates the <code>build_id</code> field. Run 2's receipt records <code>build_id</code> <code>0.1.1+3aacc917e5f3</code>. Both <code>agents.yml</code> files list two roles. The historical figures above were produced by whodid v0.1.0 (Run 1) and v0.1.1 (Run 2); the separate v0.3.0 rerun is reported below. v0.1.0 supported the <code>--exclude-plumbing</code> and <code>--exclude-role</code> flags used for the Run 1 scoped figures; both run summaries record <code>us-east-1</code>. The gap between mutating events and the denominator is human-classed principals (Run 1: 853 - 519 = 334; Run 2: 589 - 538 = 51); non-management events are outside the mutating count. Each window is about 24 hours.</p>
+<p><strong>Scope definitions and provenance.</strong> Platform plumbing is the documented four-event list (<code>UpdateInstanceInformation</code>, <code>CreateLogStream</code>, <code>PutRetentionPolicy</code>, <code>PutMetricData</code>) defined on the <a href="method.html">method page</a>. The 'two platform roles' are the two roles that generated the heartbeat and log-stream mutations in this account. The scope-fix pass (Codex, 13 Dec 2026) selected the two scoped exclusion sets after Run 1; they were not pre-registered before the export.</p>
+<h2>Control rerun</h2>
+<p>The control rerun shows v0.1.1 reproduces the Run 1 figures on the same export: <strong>853 mutating events, 519 denominator, 8 attributed, 1.54 %</strong>. This is the Run 1 export processed by the later tool version; it is a regression control, not another account or window.</p>
+<h2>v0.3.0 rerun</h2>
+<p>On 19 December 2026 UTC, whodid v0.3.0 (build <code>0.3.0+a117e3af3dc7</code>) was rerun privately on both exports. It reproduced the counts: whole-export 8/519 = 1.54 % (Run 1) and 8/538 = 1.49 % (Run 2); plumbing-scoped 8/21 = 38.10 % and 8/24 = 33.33 %; two-platform-role-scoped 8/22 = 36.36 % and 8/39 = 20.51 %. Whole-export and both scoped views verified (<code>verify</code> ok; no problems). These current-version results are separate from the historical v0.1.0/v0.1.1 figures and do not change the frozen historical numbers.</p>
+<h2>How to read the numbers</h2>
+<ul><li><strong>Denominator:</strong> successful non-human mutating management events in the view. Errors, read-only events, authentication events, data events and human mutations do not enter it. The <a href="method.html">method page</a> gives the definitions.</li><li><strong>Numerator:</strong> events traceable to one named agent by role and session in named mode. Shared roles, shared sessions, unknown principals, service-linked actions and events without a session are reported rather than guessed.</li><li><strong>Whole export vs scoped:</strong> the whole-export figure uses all non-human mutating management events in the supplied export. Scoped figures remove named roles, named events or the documented plumbing list; the report shows both.</li><li><strong>What the numbers are not:</strong> they are arithmetic over the supplied records. They are not a claim about intent, impact, security, or business value.</li></ul>
+<h2>Limits</h2>
+<ul><li><strong>One project account:</strong> a trading/test account, not a clean sandbox. No customer environments or customer data are used in these runs or shown here.</li><li><strong>Both run summaries record <code>us-east-1</code>:</strong> activity in other regions was not checked. The findings do not describe other accounts, agents or time periods.</li><li><strong>Management events:</strong> both exports lacked data events. Management events are not a complete record.</li><li><strong>Attribution limits:</strong> shared roles and sessions reduce attribution. The 60-second fan-out rule is a heuristic and can be evaded.</li><li><strong>Declared-role limit:</strong> coverage is measured against 2 declared roles. Undeclared roles are reported as <code>shared_role</code> even if each is a single agent. A low figure reflects the declared list and the log, not a finding about the account.</li><li><strong>Principals classed as human (including IAM users, even when used by automation) are outside the denominator.</strong> Root, federated and SSO principals are classed human.</li><li><strong>No external test:</strong> no customer pipeline, no benchmark, no market test and no independent customer result is claimed. These runs are the project's own evidence, not customer proof.</li><li><strong>Local receipt:</strong> the receipt is unanchored; <code>verify</code> checks edits to artifacts and recomputes the run. It does not establish that the underlying logs are true and is not a cryptographic signature.</li><li><strong>No raw exports here:</strong> raw CloudTrail exports are not posted. This page contains no raw records, account IDs, ARNs or customer identifiers.</li></ul>
+<h2>Sources</h2>
+<ul><li>The two exports and their run summaries are held privately by the project; raw exports are not posted.</li><li>The measurement definitions are on the <a href="method.html">method page</a>.</li></ul>
+<h2>Links</h2>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>

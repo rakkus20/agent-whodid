@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Method and measurement definition — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.2.0.</strong> v0.3.0 is planned for 3 January 2027 and adds the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>Method and measurement definition</h1>
+<p><strong>Measurement definition:</strong> v0.1 (January 2027; this page). This is a versioned definition, not a product release number. <strong>Product:</strong> <code>whodid</code> v0.3.0. <strong>Current PyPI release:</strong> 0.2.0; <code>changes</code> and <code>incident</code> are planned for 3 January 2027. <strong>Attribution JSON schema string:</strong> <code>attribution.json</code> in v0.3.0 carries <code>"schema": "whodid-attribution/2"</code>. This schema string is separate from the measurement-definition version; it names the shape of the JSON output, not the definitions on this page.</p>
+<p>The allowed public claim is narrow: whodid starts from the account log and lists agent mutations that cannot be attributed to a named agent from the log alone. CloudTrail management events; not a complete record.</p>
+<h2>Inputs and the unit of measure</h2>
+<p><strong>Export.</strong> One or more local CloudTrail files (<code>.json</code>, <code>.jsonl</code>, <code>.json.gz</code>) or a directory. whodid reads the supplied files. It makes no AWS calls, opens no network connection, and keeps no telemetry.</p>
+<p><strong>Record and event.</strong> <code>events_in_window</code> counts raw records in the window before duplicate-ID removal. Normalisation removes duplicate <code>eventID</code> values and classifies each event. Attribution and coverage use the normalised events.</p>
+<p><strong>Management event.</strong> An event classified as a management event. Data events do not enter the management denominator; the report notes when they are absent.</p>
+<p><strong>Mutation.</strong> A successful event that is not read-only and not an authentication event, and that classifies as a mutating create, update, delete or permission action. Error events, read-only events and authentication events never enter the denominator.</p>
+<p><strong>Non-human principal.</strong> The parser classifies these as human: <code>IAMUser</code>, <code>Root</code>, <code>FederatedUser</code>, <code>IdentityCenterUser</code>, <code>WebIdentityUser</code>, <code>SAMLUser</code>, <code>AWSIdentityCenterUser</code>, assumed roles whose role name starts with <code>AWSReservedSSO_</code>, and principals whose issuer is federated, SAML or web identity. Every other principal is non-human, including <code>AWSService</code> and unknown non-human types. Non-human principals include CI and other automation, not just AI agents.</p>
+<h2>The measurement</h2>
+<p><strong>Denominator — <code>non_human_mutating</code> / <code>denominator</code>.</strong> Successful non-human mutating management events in the view. Human mutations, errors, read-only events, authentication events and data events are excluded. A run without <code>agents.yml</code> is in candidate mode and has no named-agent percentage.</p>
+<p><strong>Numerator — <code>attributed_to_named_agent</code>.</strong> In named mode, events whose principal is tied to one named agent by the attribution rules below. In this definition, <code>attributed</code> means the role is declared in <code>agents.yml</code> and no sibling-session fan-out was flagged. It does not verify that the declared agent performed the action.</p>
+<p><strong>Coverage.</strong> <code>attributed / denominator</code>, rendered as a four-decimal string in <code>attribution.json</code> and as a percentage in the report. In named mode with a zero denominator, coverage is not computable and no percentage is printed. The report says so.</p>
+<p><strong>Scoped runs.</strong> <code>--exclude-role</code>, <code>--exclude-event</code> and <code>--exclude-plumbing</code> remove events from the in-scope set. The documented plumbing list is <code>UpdateInstanceInformation</code>, <code>CreateLogStream</code>, <code>PutRetentionPolicy</code> and <code>PutMetricData</code>; it is applied when <code>--exclude-plumbing</code> is requested. The report shows the scoped number and the whole-export number beside it. An active scope that removes every non-human mutating event fails with the existing "nothing left to analyse" error.</p>
+<h2>Attribution by role and session</h2>
+<p>Named mode requires <code>agents.yml</code>, a local list of agent role names (role names, not ARNs). For each successful non-human mutating management event:</p>
+<ul><li>a service-linked principal is <code>service_linked</code> and is not attributed;</li><li>a missing role is <code>unknown_principal</code>;</li><li>a missing session is <code>no_session</code>;</li><li>a role not declared in <code>agents.yml</code> is <code>shared_role</code>; the role may be shared, a single agent, or non-agent automation. It is counted in the candidate roles and not attributed;</li><li>same-role sibling sessions flagged by the fan-out heuristic are <code>shared_session</code>;</li><li>otherwise the event is <code>attributed</code>.</li></ul>
+<p><strong>Fan-out heuristic.</strong> Two sessions are flagged when they share a role, have the same set of <code>(event_source, mutation_class)</code> pairs, and their earliest events are within 60 seconds (inclusive). Unparseable timestamps never fan in. This is a heuristic; a principal can vary names or timing and avoid it.</p>
+<p><strong>Reason codes.</strong> <code>attributed</code>, <code>shared_role</code>, <code>shared_session</code>, <code>unknown_principal</code>, <code>service_linked</code>, <code>no_session</code> and (candidate mode) <code>candidate</code>.</p>
+<h2>Windows in v0.3.0</h2>
+<p><code>whodid changes</code> defaults to <code>--since 7d</code>; <code>whodid incident</code> defaults to <code>--since 2h</code>. <code>--since</code> accepts positive <code>&lt;n&gt;&lt;s|m|h|d|w&gt;</code> durations.</p>
+<p>The window is <code>[anchor - since, anchor]</code>, inclusive at both ends, where <code>anchor</code> is the export's latest parseable <code>eventTime</code>. It is not anchored to wall-clock time. The window record is written to the report and receipt and replayed by <code>verify</code>; <code>verify</code> rejects a recorded anchor that does not equal the export's latest <code>eventTime</code>.</p>
+<p><code>events_in_window</code> counts raw records in the window before duplicate-ID removal; <code>events_before_window</code> and <code>excluded_without_event_time</code> are disclosed beside it. An empty export or a zero-event window reports an empty window and verifies. These are windowed views: v0.3.0 does not produce a week-over-week diff and has no explicit anchor or <code>--until</code> flag.</p>
+<h2>Outputs</h2>
+<ul><li><code>attribution.json</code> — the measurement record (<code>whodid-attribution/2</code>).</li><li><code>coverage.json</code> — export coverage, warnings and limits.</li><li><code>findings.json</code>, <code>report.md</code>, <code>report.html</code> — the report and its findings.</li><li><code>receipt.json</code> — local receipt with input manifest, optional window and ASFF hash; unanchored (<code>anchoring: none</code>).</li><li><code>findings.asff.json</code> — optional ASFF output, described below.</li><li><code>bundle.json</code> — shareable counts, hashes and event names; no role names, ARNs, session names, object keys or account IDs.</li><li><code>verify</code> — recomputes the run and checks artifacts; it is not a claim that the underlying logs are true.</li></ul>
+<h2>ASFF and OCSF status in v0.3.0</h2>
+<p><strong>ASFF.</strong> <code>--format asff</code> on <code>analyze</code>, <code>changes</code> or <code>incident</code> writes <code>findings.asff.json</code>, a JSON array with one ASFF finding per unattributed non-human mutating management event in the view, including <code>service_linked</code> events. <code>SchemaVersion</code> is <code>2018-10-08</code>. Field names and required top-level attributes were pinned from the AWS Security Hub CSPM documentation retrieved 2026-12-18. The finding uses the private default product ARN form <code>arn:aws:securityhub:&lt;region&gt;:&lt;account&gt;:product/&lt;account&gt;/default</code>, severity <code>INFORMATIONAL</code>, resource type <code>Other</code> and the documented namespace <code>Unusual Behaviors</code>. The finding <code>Id</code> hashes <code>event_id|account|region</code> without the tool version, so an upgrade does not create duplicate import IDs.</p>
+<p>ASFF output requires <code>--agents</code> (named mode) and cannot be combined with <code>--redact</code>. It is shaped to the documented required fields; it is <strong>not validated by AWS Security Hub CSPM</strong> and <strong>not submitted or imported</strong> by whodid. BatchImportFindings accepts at most 100 findings per call: split larger arrays, and import each chunk in the region and AWS account named by <code>ProductArn</code> and <code>AwsAccountId</code>. Import is a customer-side step.</p>
+<p><strong>OCSF.</strong> Not implemented in v0.3.0. No OCSF claim is made.</p>
+<h2>Test-vector pointers</h2>
+<p>Repository paths in the v0.3.0 tree:</p>
+<ul><li><code>tests/oracle/cases.json</code> — hand-computed oracle written from the rules, not produced by the generator. Cases cover an unlisted role, fan-out at exactly 60 seconds, fan-out at 61 seconds, service-linked and no-session principals, and a human SSO principal outside the denominator.</li><li><code>tests/fixtures/t1_shape/</code> — synthetic T1-shape fixture with <code>expected.json</code> (whole-export 0.0154, plumbing-scoped 0.3810, role-scoped 0.3636; fake names). <code>make_fixture.py</code> documents its construction.</li><li><code>tests/test_whodid.py</code> (including <code>test_html_escapes_event_name_and_role</code> for report HTML escaping), <code>tests/test_scope.py</code>, <code>tests/test_adversarial.py</code> (including <code>PrivacyTests</code> secret-field redaction tests), <code>tests/test_integration.py</code>, <code>tests/test_release.py</code> — unit, scope, adversarial, integration, release and public-claims checks.</li></ul>
+<p>The reference figures for the Run 2 real export are 1.49 / 33.33 / 20.51; the <code>t1_shape</code> fixture values (0.0154, 0.3810, 0.3636) match Run 1, not Run 2. The <a href="proof.html">proof page</a> gives the counts and limits.</p>
+<h2>Limits</h2>
+<ul><li>Definitions describe arithmetic over the supplied export; they do not measure intent, business impact, data-plane effects or endpoint activity.</li><li>Management events; not a complete record. Data events are reported separately.</li><li>Shared roles and sessions reduce attribution; the fan-out rule is a heuristic.</li><li>The receipt is unanchored and is not a cryptographic signature.</li><li>ASFF is not AWS Security Hub CSPM validation or submission.</li><li>OCSF is absent in v0.3.0.</li><li>Denied/failed mutation attempts are not counted.</li><li><strong>Principals classed as human (including IAM users, even when used by automation) are outside the denominator.</strong> Root, federated and SSO principals are classed human.</li><li>No live AWS calls, network calls, telemetry or uploads are part of the tool.</li></ul>
+<h2>Links</h2>
+<ul><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>
