@@ -64,6 +64,8 @@ whodid incident ./my-cloudtrail-export --agents ./agents.yml --since 2h --out ./
 
 The report and receipt record the window (anchor, start, end and event counts),
 and `verify` replays it. Events outside the window are outside the view.
+`events_in_window` counts **raw records** in the window **before duplicate-ID
+removal**; attribution and coverage use the normalised event set.
 
 `--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
 findings (SchemaVersion `2018-10-08`) with one finding per unattributed non-human
@@ -75,8 +77,9 @@ arrays into chunks of 100 or fewer and import each chunk. Import each chunk in t
 region and AWS account named by its findings' `ProductArn` and `AwsAccountId` (one
 import per region for a multi-region export). `--format asff` requires `--agents`
 (named mode); `--redact` and `--format asff` cannot be combined because ASFF
-carries the account ID. whodid makes no AWS call. OCSF is not included in this
-release.
+carries the account ID. The findings include every unattributed non-human
+mutating management event in scope, **including `service_linked` events**.
+whodid makes no AWS call. OCSF is not included in this release.
 
 ---
 

@@ -242,7 +242,7 @@ def _records_from_text(text: str) -> tuple:
     return records, bad
 
 
-def load_source(path) -> tuple:
+def load_source(path, allow_empty: bool = False) -> tuple:
     """Load records from a file or a tree. Returns (records, meta, manifest)."""
     p = Path(path)
     files = collect_files(p)
@@ -261,7 +261,7 @@ def load_source(path) -> tuple:
         })
         records.extend(recs)
 
-    if not records:
+    if not records and not allow_empty:
         raise SystemExit(f"no CloudTrail events found under {p} (files={len(files)}, bad_lines={bad_total})")
 
     manifest = {

@@ -64,7 +64,9 @@ def build_findings(attribution: dict, events: list) -> list:
         source = str(e.get("event_source") or "")
         event_id = str(e.get("event_id") or f"{source}:{event_name}:{created}:{len(findings)}")
         resource_id = str(e.get("resource") or event_id)
-        key = f"{event_id}|{GENERATOR_ID}|{account}|{region}"
+        # The Id is deliberately independent of the tool version: an upgrade must not
+        # create duplicate Security Hub findings for the same event.
+        key = f"{event_id}|{account}|{region}"
         findings.append({
             "SchemaVersion": SCHEMA_VERSION,
             "Id": "whodid/" + hashlib.sha256(key.encode("utf-8")).hexdigest(),

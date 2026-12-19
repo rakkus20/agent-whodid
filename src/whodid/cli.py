@@ -61,9 +61,17 @@ def _sha_bytes(b: bytes) -> str:
 
 def _parse_since(value: str) -> int:
     m = re.fullmatch(r"(\d+)([smhdw])", str(value).strip())
-    if not m or int(m.group(1)) <= 0:
+    if not m:
         raise SystemExit(f"invalid --since {value!r}: use a positive duration such as 7d or 2h")
-    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+    try:
+        n = int(m.group(1))
+        if n <= 0:
+            raise ValueError
+        seconds = n * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+        timedelta(seconds=seconds)
+    except (ValueError, OverflowError):
+        raise SystemExit(f"invalid --since {value!r}: use a positive duration such as 7d or 2h")
+    return seconds
 
 
 def _parse_event_time(value):
@@ -95,10 +103,28 @@ def _resolve_window(records, window):
     seconds = _parse_since(since)
     parsed = [(r, _parse_event_time(r.get("eventTime"))) for r in records]
     times = [t for _r, t in parsed if t is not None]
-    anchor = (_parse_event_time(window.get("anchor")) if window.get("anchor")
-              else (max(times) if times else None))
+    latest = max(times) if times else None
+    if window.get("anchor"):
+        recorded = _parse_event_time(window.get("anchor"))
+        if recorded is None or latest is None or recorded != latest:
+            raise SystemExit("window_anchor_mismatch: recorded window anchor does not match "
+                             "the export's latest eventTime")
+        anchor = recorded
+    else:
+        anchor = latest
     if anchor is None:
-        raise SystemExit("cannot apply --since: no parseable eventTime values in this export")
+        # A zero-record/sizeless export: keep the window empty and explicit.
+        return [], {
+            "command": window.get("command", ""),
+            "since": since,
+            "duration_seconds": seconds,
+            "anchor": "",
+            "from": "",
+            "to": "",
+            "events_in_window": 0,
+            "events_before_window": 0,
+            "excluded_without_event_time": len(parsed),
+        }
     start = anchor - timedelta(seconds=seconds)
     kept, before, missing = [], 0, 0
     for r, ts in parsed:
@@ -150,7 +176,7 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         raise SystemExit("cannot combine --redact with --format asff: Security Hub ASFF requires "
                          "the AWS account ID in AwsAccountId and ProductArn; run --format asff "
                          "without --redact, or use --redact without ASFF")
-    records, meta, manifest = parser.load_source(source)
+    records, meta, manifest = parser.load_source(source, allow_empty=window is not None)
     window_spec = None
     if window is not None:
         records, window_spec = _resolve_window(records, window)
@@ -767,7 +793,7 @@ def cmd_verify(args) -> int:
         problems.append("input_missing: no reachable input (pass --input or keep .whodid-run.json)")
     else:
         try:
-            records, meta, manifest = parser.load_source(src)
+            records, meta, manifest = parser.load_source(src, allow_empty=bool(window_spec))
         except SystemExit as e:
             records = None
             problems.append(f"input_unreadable: {e}")
@@ -791,7 +817,11 @@ def cmd_verify(args) -> int:
                                  redact=bool(receipt.get("redacted")),
                                  window=window_spec, asff_format=bool(asff_hash))
                     except SystemExit as e:
-                        problems.append(f"scope_invalid: {e}")
+                        msg = str(e)
+                        if msg.startswith("window_anchor_mismatch:"):
+                            problems.append(msg)
+                        else:
+                            problems.append(f"scope_invalid: {e}")
                         raise _ScopeAbort()
                     fresh = _read_json(tmp / "receipt.json")
                     # Fields added after a receipt was issued are optional: an old

@@ -263,6 +263,18 @@ def _invertibility_html(rev: dict) -> str:
 
 
 def _window_md(win: dict) -> list:
+    if not win.get("from") and not win.get("to"):
+        return [
+            "## Window", "",
+            f"This run is the **{win.get('command')}** view for the last **{win.get('since')}**. "
+            "**No events with a parseable eventTime are in the export; the window is empty.**",
+            "",
+            "- Events in window: **0**",
+            f"- Records excluded without a parseable eventTime: {win.get('excluded_without_event_time')}",
+            "",
+            "Window counts are raw records before duplicate-ID removal.",
+            "",
+        ]
     return [
         "## Window", "",
         f"This run is the **{win.get('command')}** view: the last **{win.get('since')}** of the "
@@ -273,13 +285,26 @@ def _window_md(win: dict) -> list:
         f"- Events before window: {win.get('events_before_window')}",
         f"- Events excluded without a parseable eventTime: {win.get('excluded_without_event_time')}",
         "",
-        "Events inside the window are analysed; the rest of the export is outside this view.",
+        "Events inside the window are analysed; the rest of the export is outside this view. "
+        "Window counts are raw records before duplicate-ID removal.",
         "",
     ]
 
 
 def _window_html(win: dict) -> str:
     esc = _html.escape
+    if not win.get("from") and not win.get("to"):
+        return f"""
+<h2>Window</h2>
+<p>This run is the <b>{esc(str(win.get('command')))}</b> view for the last
+<b>{esc(str(win.get('since')))}</b>. <b>No events with a parseable eventTime are in the export; the
+window is empty.</b></p>
+<ul>
+<li>Events in window: <b>0</b></li>
+<li>Records excluded without a parseable eventTime: {esc(str(win.get('excluded_without_event_time')))}</li>
+</ul>
+<p>Window counts are raw records before duplicate-ID removal.</p>
+"""
     return f"""
 <h2>Window</h2>
 <p>This run is the <b>{esc(str(win.get('command')))}</b> view: the last <b>{esc(str(win.get('since')))}</b> of the
@@ -290,7 +315,8 @@ Window: <b>{esc(str(win.get('from')))}</b> to <b>{esc(str(win.get('to')))}</b>.<
 <li>Events before window: {esc(str(win.get('events_before_window')))}</li>
 <li>Events excluded without a parseable eventTime: {esc(str(win.get('excluded_without_event_time')))}</li>
 </ul>
-<p>Events inside the window are analysed; the rest of the export is outside this view.</p>
+<p>Events inside the window are analysed; the rest of the export is outside this view.
+Window counts are raw records before duplicate-ID removal.</p>
 """
 
 
@@ -311,7 +337,9 @@ def _asff_md(info: dict) -> list:
             "into chunks of 100 or fewer. Import each chunk in the region and AWS account named "
             "by the finding's ProductArn and AwsAccountId. The output is shaped to the documented "
             "required ASFF fields and is not validated by Security Hub; whodid makes no AWS call. "
-            "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`.", ""]
+            "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`. "
+            "Findings include `service_linked` unattributed events and cover every unattributed "
+            "non-human mutating management event in scope.", ""]
 
 
 def _asff_html(info: dict) -> str:

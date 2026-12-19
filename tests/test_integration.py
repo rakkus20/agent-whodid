@@ -5,6 +5,7 @@ Run:  python -m unittest tests.test_integration -v
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -320,7 +321,7 @@ class WindowAndAsffTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             trail, agents = self._case(root)
-            for value in ("3x", "0d", "7"):
+            for value in ("3x", "0d", "7", "99999999999w"):
                 with self.subTest(value=value):
                     r = whodid("changes", str(trail), "--agents", str(agents),
                                "--since", value, "--out", str(root / f"bad-{value}"))
@@ -359,6 +360,10 @@ class WindowAndAsffTests(unittest.TestCase):
                 self.assertEqual(finding["ProductFields"]["whodid_reason"], "shared_role")
                 self.assertEqual(finding["ProductFields"]["whodid_event_source"],
                                  "s3.amazonaws.com")
+                # The finding Id is independent of the generator/version.
+                self.assertEqual(finding["Id"],
+                                 "whodid/" + hashlib.sha256(
+                                     b"e-anchor-u|123456789012|us-east-1").hexdigest())
             receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
             self.assertRegex(receipt["asff_sha256"], r"^[0-9a-f]{64}$")
             md = (out / "report.md").read_text(encoding="utf-8")
@@ -429,6 +434,41 @@ class WindowAndAsffTests(unittest.TestCase):
             receipt.pop("build_id", None)
             (out / "receipt.json").write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n",
                                               encoding="utf-8")
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
+    def test_tampered_window_anchor_fails_verify(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "win"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                       "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            rp = out / "receipt.json"
+            doc = json.loads(rp.read_text(encoding="utf-8"))
+            doc["window"]["anchor"] = "2026-12-10T11:00:00Z"
+            rp.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            v = whodid("verify", str(out))
+            self.assertNotEqual(v.returncode, 0)
+            self.assertIn("window_anchor_mismatch", v.stdout + v.stderr)
+
+    def test_zero_event_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail = root / "empty.json"
+            trail.write_text(json.dumps({"Records": []}), encoding="utf-8")
+            agents = root / "agents.yml"
+            agents.write_text("roles:\n  - synth-alpha\n", encoding="utf-8")
+            out = root / "zero-events"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "1s",
+                       "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["window"]["events_in_window"], 0)
+            self.assertEqual(receipt["window"]["anchor"], "")
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("window is empty", md)
+            self.assertNotIn("%", md)
             self.assertEqual(whodid("verify", str(out)).returncode, 0)
 
     def test_analyze_accepts_asff_format(self):
