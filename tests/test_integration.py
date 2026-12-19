@@ -23,6 +23,8 @@ PY = sys.executable
 
 sys.path.insert(0, str(SRC))
 
+import whodid  # noqa: E402
+
 # Patterns that must never appear in a shareable bundle.
 RAW_PATTERNS = {
     "arn": r"arn:aws:",
@@ -211,7 +213,189 @@ class PackagingTests(unittest.TestCase):
             if script.exists():
                 ver = run([str(script), "--version"])
                 self.assertEqual(ver.returncode, 0, ver.stderr)
-                self.assertIn("whodid/0.1.0", ver.stdout)
+                self.assertIn(f"whodid/{whodid.__version__}", ver.stdout)
+
+
+
+class WindowAndAsffTests(unittest.TestCase):
+    """v0.3.0: changes/incident windows and Security Hub ASFF output."""
+
+    ANCHOR = "2026-12-10T12:00:00Z"
+
+    def _record(self, eid, when, role, session="s-1", name="CreateBucket",
+                source="s3.amazonaws.com", account="123456789012", read_only=False,
+                category="Management", error=None):
+        ident = {"type": "AssumedRole",
+                 "arn": f"arn:aws:sts::{account}:assumed-role/{role}/{session}",
+                 "sessionContext": {"sessionIssuer": {"userName": role}}}
+        ev = {"eventVersion": "1.09", "eventID": eid, "eventTime": when,
+              "eventSource": source, "eventName": name, "awsRegion": "us-east-1",
+              "recipientAccountId": account, "eventCategory": category,
+              "readOnly": read_only, "userIdentity": ident}
+        if error:
+            ev["errorCode"] = error
+        return ev
+
+    def _case(self, root: Path):
+        records = [
+            self._record("e-old", "2026-11-01T00:00:00Z", "synth-alpha"),
+            self._record("e-edge7", "2026-12-03T12:00:00Z", "synth-alpha"),
+            self._record("e-mid", "2026-12-09T00:00:00Z", "synth-beta",
+                         name="CreateTable", source="dynamodb.amazonaws.com"),
+            self._record("e-edge2", "2026-12-10T10:00:00Z", "synth-alpha",
+                         name="CreateTopic", source="sns.amazonaws.com"),
+            self._record("e-anchor-a", "2026-12-10T12:00:00Z", "synth-beta",
+                         name="DeleteTable", source="dynamodb.amazonaws.com"),
+            self._record("e-anchor-u", "2026-12-10T12:00:00Z", "synth-shared",
+                         session="s-shared"),
+        ]
+        trail = root / "trail.json"
+        agents = root / "agents.yml"
+        trail.write_text(json.dumps({"Records": records}), encoding="utf-8")
+        agents.write_text("roles:\n  - synth-alpha\n  - synth-beta\n", encoding="utf-8")
+        return trail, agents
+
+    def test_changes_window_and_verify(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "changes"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                       "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertEqual(payload["command"], "changes")
+            self.assertEqual(payload["window"]["since"], "7d")
+            self.assertEqual(payload["window"]["duration_seconds"], 604800)
+            self.assertEqual(payload["window"]["events_in_window"], 5)
+            self.assertEqual(payload["window"]["events_before_window"], 1)
+            self.assertEqual(payload["window"]["anchor"], self.ANCHOR)
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertEqual(receipt["window"], payload["window"])
+            attr = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(attr["non_human_mutating"], 5)
+            self.assertEqual(attr["attributed_to_named_agent"], 4)
+            self.assertEqual(attr["coverage"], "0.8000")
+            md = (out / "report.md").read_text(encoding="utf-8")
+            html = (out / "report.html").read_text(encoding="utf-8")
+            self.assertIn("## Window", md)
+            self.assertIn("**changes**", md)
+            self.assertIn("Window", html)
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+            b = whodid("bundle", str(out))
+            self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
+            bundle = json.loads((out / "bundle.json").read_text(encoding="utf-8"))
+            self.assertEqual(bundle["window"], payload["window"])
+
+    def test_incident_default_window_and_verify(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "incident"
+            r = whodid("incident", str(trail), "--agents", str(agents), "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            payload = json.loads(r.stdout)
+            self.assertEqual(payload["window"]["since"], "2h")
+            self.assertEqual(payload["window"]["duration_seconds"], 7200)
+            self.assertEqual(payload["window"]["events_in_window"], 3)
+            self.assertEqual(payload["window"]["events_before_window"], 3)
+            attr = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(attr["non_human_mutating"], 3)
+            self.assertEqual(attr["attributed_to_named_agent"], 2)
+            self.assertEqual(attr["coverage"], "0.6667")
+            self.assertIn("## Window", (out / "report.md").read_text(encoding="utf-8"))
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
+    def test_invalid_since_is_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            for value in ("3x", "0d", "7"):
+                with self.subTest(value=value):
+                    r = whodid("changes", str(trail), "--agents", str(agents),
+                               "--since", value, "--out", str(root / f"bad-{value}"))
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("invalid --since", r.stdout + r.stderr)
+
+    def test_asff_finding_is_schema_valid_and_verifiable(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "asff"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                       "--format", "asff", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            findings = json.loads((out / "findings.asff.json").read_text(encoding="utf-8"))
+            self.assertIsInstance(findings, list)
+            self.assertEqual(len(findings), 1)
+            required = ("SchemaVersion", "Id", "ProductArn", "GeneratorId", "AwsAccountId",
+                        "Types", "CreatedAt", "UpdatedAt", "Title", "Description",
+                        "Severity", "Resources")
+            for finding in findings:
+                for key in required:
+                    self.assertIn(key, finding)
+                self.assertEqual(finding["SchemaVersion"], "2018-10-08")
+                self.assertEqual(finding["AwsAccountId"], "123456789012")
+                self.assertRegex(finding["ProductArn"],
+                                 r"^arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default$")
+                self.assertIsInstance(finding["Types"], list)
+                self.assertTrue(finding["Types"])
+                self.assertEqual(finding["Severity"]["Label"], "INFORMATIONAL")
+                self.assertIsInstance(finding["Resources"], list)
+                self.assertTrue(finding["Resources"])
+                for res in finding["Resources"]:
+                    self.assertIn("Type", res)
+                    self.assertIn("Id", res)
+                self.assertEqual(finding["ProductFields"]["whodid_reason"], "shared_role")
+                self.assertEqual(finding["ProductFields"]["whodid_event_source"],
+                                 "s3.amazonaws.com")
+            receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
+            self.assertRegex(receipt["asff_sha256"], r"^[0-9a-f]{64}$")
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Security Hub ASFF", md)
+            self.assertIn("**1** ASFF finding", md)
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+            # A modified ASFF file fails verification.
+            (out / "findings.asff.json").write_text("[]\n", encoding="utf-8")
+            v = whodid("verify", str(out))
+            self.assertNotEqual(v.returncode, 0)
+            self.assertIn("asff_mismatch", v.stdout)
+
+    def test_analyze_accepts_asff_format(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            out = root / "analyze"
+            r = whodid("analyze", str(trail), "--agents", str(agents),
+                       "--format", "asff", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue((out / "findings.asff.json").exists())
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
+    def test_candidate_window_and_redacted_asff_have_no_leaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            trail, agents = self._case(root)
+            cand = root / "cand"
+            r = whodid("changes", str(trail), "--since", "7d", "--out", str(cand))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            md = (cand / "report.md").read_text(encoding="utf-8")
+            html = (cand / "report.html").read_text(encoding="utf-8")
+            self.assertNotIn("%", md)
+            self.assertNotIn("%", re.sub(r"<style.*?</style>", "", html, flags=re.S))
+            red = root / "red"
+            r = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                       "--redact", "--out", str(red))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            report_text = (red / "report.md").read_text(encoding="utf-8")
+            for name in ("synth-alpha", "synth-beta", "synth-shared"):
+                self.assertNotIn(name, report_text)
+            self.assertEqual(whodid("verify", str(red), "--agents", str(agents), "--input", str(trail)).returncode, 0)
+            combo = whodid("changes", str(trail), "--agents", str(agents), "--since", "7d",
+                           "--redact", "--format", "asff", "--out", str(root / "red-asff"))
+            self.assertNotEqual(combo.returncode, 0)
+            self.assertIn("cannot combine --redact with --format asff", combo.stdout + combo.stderr)
+
 
 
 if __name__ == "__main__":

@@ -1,8 +1,17 @@
-# agent-whodid 0.2.0 — invertibility classification
+# agent-whodid 0.3.0 — changes, incident, Security Hub ASFF
 
-**Status:** **released.** **0.2.0** is live on PyPI (`agent-whodid`; console script `whodid`), published **19 December 2026 UTC**; **0.1.5** is the prior release. 0.2.0 adds one report section and changes no numbers.
+**Status:** **release-pending.** The current PyPI release is **0.1.5** (`agent-whodid`; console script `whodid`). 0.3.0 adds windowed commands (`changes`, `incident`) and Security Hub ASFF output; the attribution numbers are unchanged.
 
-## Changes since 0.1.5
+## Changes since 0.2.0
+
+- **`whodid changes --since 7d`** (default 7d) and **`whodid incident --since 2h`** (default 2h): windowed views of a supplied export. The window ends at the latest `eventTime` in the export; the report and receipt record its anchor, start, end and event counts, and `verify` replays it. The scope and redaction flags apply. A zero-denominator window reports no named coverage instead of a percentage.
+- **Security Hub ASFF output:** `--format asff` on `analyze`, `changes` or `incident` adds `findings.asff.json`, a JSON array of ASFF SchemaVersion `2018-10-08` findings with one finding per unattributed non-human mutating management event. Field names were pinned from the AWS Security Hub documentation retrieved 2026-12-18; private product ARN `arn:aws:securityhub:<region>:<account>:product/<account>/default`; Resource `Type` `Other`. The customer imports it with `aws securityhub batch-import-findings`; whodid makes no AWS call. ASFF carries the account ID, so `--redact` and `--format asff` cannot be combined. OCSF is not included.
+- **"I ran it" hint** on stderr for `analyze`, `changes` and `incident` (links the GitHub Discussions thread).
+- Version bump to 0.3.0.
+
+## Changes in 0.2.0
+
+**0.2.0 release status:** **released.** **0.2.0** is live on PyPI (`agent-whodid`; console script `whodid`), published **19 December 2026 UTC**; **0.1.5** is the prior release. 0.2.0 adds one report section and changes no numbers.
 
 - **Invertibility of attributed changes** — a new section in `report.md` and
   `report.html`, in named and candidate mode. It classifies every **attributed,
@@ -66,13 +75,14 @@ tool regression**.
 - **Real-export check for 0.2.0:** the second real export was re-run in the 0.2.0
   readiness check; invertibility is 0 A / 5 B / 3 C / 0 D / 0 U and coverage is
   unchanged at 1.49 %. The earlier validation runs used v0.1.0 (first) and v0.1.1
-  (second and control).
+  (second and control). **0.3.0 was not run on real exports**; it adds windowed
+  commands and ASFF output and changes no attribution numbers.
 - Coverage is arithmetic over the supplied records; it is not a safety claim.
 - Fan-out across identical concurrent sessions is a heuristic, not a proof.
 
 ## Tests and CI
 
-- **148 tests**, 1 known **local** skip:
+- **154 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.
@@ -82,7 +92,7 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.2.0** == `whodid.__version__` **0.2.0**.
+`pyproject.toml` version **0.3.0** == `whodid.__version__` **0.3.0**.
 
 ## Not in this release
 

@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import BUILD_ID, __version__
@@ -18,6 +18,7 @@ from . import gen as generator
 from . import parse as parser
 from . import scan as scanner
 from . import report as reporter
+from . import asff
 
 TOOL = f"whodid/{__version__}"
 NOT_PROVEN = [
@@ -28,6 +29,7 @@ NOT_PROVEN = [
     "causal intent of any action",
 ]
 ARTIFACTS = ("attribution.json", "coverage.json", "findings.json", "report.md", "report.html")
+ASFF_FILE = "findings.asff.json"
 ARTIFACT_SET = frozenset(ARTIFACTS)
 AGENTS_ARTIFACT = "agents.yml"
 NAME_RE = re.compile(r"^[A-Za-z0-9]{1,64}$")
@@ -57,6 +59,75 @@ def _sha_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def _parse_since(value: str) -> int:
+    m = re.fullmatch(r"(\d+)([smhdw])", str(value).strip())
+    if not m or int(m.group(1)) <= 0:
+        raise SystemExit(f"invalid --since {value!r}: use a positive duration such as 7d or 2h")
+    return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[m.group(2)]
+
+
+def _parse_event_time(value):
+    if not value:
+        return None
+    text = str(value).strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _fmt_event_time(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _resolve_window(records, window):
+    """Filter raw records to the window ending at the latest eventTime in the export."""
+    if not window:
+        return records, None
+    since = str(window.get("since") or "")
+    if not since:
+        raise SystemExit("window is missing a --since duration")
+    seconds = _parse_since(since)
+    parsed = [(r, _parse_event_time(r.get("eventTime"))) for r in records]
+    times = [t for _r, t in parsed if t is not None]
+    anchor = (_parse_event_time(window.get("anchor")) if window.get("anchor")
+              else (max(times) if times else None))
+    if anchor is None:
+        raise SystemExit("cannot apply --since: no parseable eventTime values in this export")
+    start = anchor - timedelta(seconds=seconds)
+    kept, before, missing = [], 0, 0
+    for r, ts in parsed:
+        if ts is None:
+            missing += 1
+        elif start <= ts <= anchor:
+            kept.append(r)
+        elif ts < start:
+            before += 1
+    spec = {
+        "command": window.get("command", ""),
+        "since": since,
+        "duration_seconds": seconds,
+        "anchor": _fmt_event_time(anchor),
+        "from": _fmt_event_time(start),
+        "to": _fmt_event_time(anchor),
+        "events_in_window": len(kept),
+        "events_before_window": before,
+        "excluded_without_event_time": missing,
+    }
+    return kept, spec
+
+
+def _emit_hint() -> None:
+    print('whodid: ran this on your own export? Share a redacted result in the "I ran it" '
+          'GitHub Discussions thread: https://github.com/rakkus20/agent-whodid/discussions',
+          file=sys.stderr)
+
+
 def _coverage_gaps(coverage: dict, mean: dict | None = None) -> list:
     gaps = list(coverage.get("warnings", []))
 
@@ -72,8 +143,16 @@ def _coverage_gaps(coverage: dict, mean: dict | None = None) -> list:
     return gaps
 
 
-def _analyse(source, out_dir, agents_path=None, scope=None, redact=False) -> dict:
+def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
+             window=None, asff_format=False) -> dict:
+    if redact and asff_format:
+        raise SystemExit("cannot combine --redact with --format asff: Security Hub ASFF requires "
+                         "the AWS account ID in AwsAccountId and ProductArn; run --format asff "
+                         "without --redact, or use --redact without ASFF")
     records, meta, manifest = parser.load_source(source)
+    window_spec = None
+    if window is not None:
+        records, window_spec = _resolve_window(records, window)
     parsed = parser.normalise(records, meta, manifest)
     roles = attr.load_agents(agents_path)
 
@@ -179,7 +258,18 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False) -> dic
         scope_meta = _redact(scope_meta, alias) if scope_meta else None
 
     build_events = _redact_events(scoped_events, alias) if redact else scoped_events
+    asff_findings = None
+    if asff_format:
+        try:
+            asff_findings = asff.build_findings(mean, build_events)
+        except ValueError as exc:
+            raise SystemExit(str(exc))
     ctx = reporter.build(mean, parsed["coverage"], build_events, scope_meta)
+    if window_spec is not None:
+        ctx["window"] = window_spec
+    if asff_findings is not None:
+        ctx["asff"] = {"file": ASFF_FILE, "findings": len(asff_findings),
+                       "schema_version": asff.SCHEMA_VERSION}
     if redact:
         ctx = _redact(ctx, alias)
     real_out = Path(out_dir)
@@ -199,6 +289,10 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False) -> dic
         out = real_out
     out.mkdir(parents=True, exist_ok=True)
     rendered = reporter.write(out, ctx)
+    if asff_findings is not None:
+        (out / ASFF_FILE).write_text(
+            json.dumps(asff_findings, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8", newline="\n")
 
     if not redact:
         # The normalised dump carries raw principals; a redacted run omits it.
@@ -266,6 +360,10 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False) -> dic
         receipt["whole_export_value"] = scope_meta["whole_export"]["coverage"]
         receipt["metric"] = "scoped - " + receipt["metric"]
         receipt["scope"] = scope_meta
+    if window_spec is not None:
+        receipt["window"] = window_spec
+    if asff_findings is not None:
+        receipt["asff_sha256"] = _sha_file(out / ASFF_FILE)
     (out / "receipt.json").write_text(
         json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 
@@ -297,7 +395,9 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False) -> dic
         }
 
     return {"attribution": mean, "coverage": parsed["coverage"], "receipt": receipt,
-            "rendered": rendered, "manifest": manifest, "out": out}
+            "rendered": rendered, "manifest": manifest, "out": out,
+            "window": window_spec,
+            "asff_findings": (len(asff_findings) if asff_findings is not None else None)}
 
 
 def _write_bundle(out: Path) -> dict:
@@ -324,6 +424,10 @@ def _write_bundle(out: Path) -> dict:
         "not_proven": list(NOT_PROVEN),
     }
     bundle["redacted"] = bool(receipt.get("redacted"))
+    if receipt.get("window"):
+        bundle["window"] = receipt["window"]
+    if receipt.get("asff_sha256"):
+        bundle["asff_sha256"] = receipt["asff_sha256"]
     sc = receipt.get("scope")
     if sc:
         bundle["scoped"] = True
@@ -462,19 +566,61 @@ def cmd_gen(args) -> int:
     return 0
 
 
+def _asff_payload(res, out_dir) -> dict:
+    return {"file": str(Path(out_dir).resolve() / ASFF_FILE),
+            "findings": res.get("asff_findings", 0),
+            "schema_version": asff.SCHEMA_VERSION}
+
+
 def cmd_analyze(args) -> int:
     res = _analyse(args.path, args.out, args.agents, scope=_scope_from_args(args),
-                   redact=bool(getattr(args, "redact", False)))
-    print(json.dumps({"ok": True, "out": str(Path(args.out).resolve()),
-                      "mode": res["attribution"]["mode"],
-                      "coverage": res["attribution"]["coverage"],
-                      "named_coverage_available": res["attribution"]["named_coverage_available"],
-                      "scoped": bool(res["receipt"].get("scoped")),
-                      "redacted": bool(res["receipt"].get("redacted")),
-                      "build_id": res["receipt"].get("build_id"),
-                      "whole_export_coverage": ((res["receipt"].get("scope") or {}).get("whole_export") or {}).get("coverage"),
-                      "report": res["rendered"]["report_md"]}, indent=2))
+                   redact=bool(getattr(args, "redact", False)),
+                   asff_format=(getattr(args, "format", "report") == "asff"))
+    payload = {"ok": True, "out": str(Path(args.out).resolve()),
+               "mode": res["attribution"]["mode"],
+               "coverage": res["attribution"]["coverage"],
+               "named_coverage_available": res["attribution"]["named_coverage_available"],
+               "scoped": bool(res["receipt"].get("scoped")),
+               "redacted": bool(res["receipt"].get("redacted")),
+               "build_id": res["receipt"].get("build_id"),
+               "whole_export_coverage": ((res["receipt"].get("scope") or {}).get("whole_export") or {}).get("coverage"),
+               "report": res["rendered"]["report_md"]}
+    if res["receipt"].get("asff_sha256"):
+        payload["asff"] = _asff_payload(res, args.out)
+    print(json.dumps(payload, indent=2))
+    _emit_hint()
     return 0
+
+
+def _window_command(args, command: str) -> int:
+    res = _analyse(args.path, args.out, args.agents, scope=_scope_from_args(args),
+                   redact=bool(getattr(args, "redact", False)),
+                   window={"command": command, "since": args.since},
+                   asff_format=(getattr(args, "format", "report") == "asff"))
+    win = res["receipt"].get("window") or {}
+    payload = {"ok": True, "command": command, "since": win.get("since"),
+               "window": win, "out": str(Path(args.out).resolve()),
+               "mode": res["attribution"]["mode"],
+               "coverage": res["attribution"]["coverage"],
+               "named_coverage_available": res["attribution"]["named_coverage_available"],
+               "scoped": bool(res["receipt"].get("scoped")),
+               "redacted": bool(res["receipt"].get("redacted")),
+               "build_id": res["receipt"].get("build_id"),
+               "whole_export_coverage": ((res["receipt"].get("scope") or {}).get("whole_export") or {}).get("coverage"),
+               "report": res["rendered"]["report_md"]}
+    if res["receipt"].get("asff_sha256"):
+        payload["asff"] = _asff_payload(res, args.out)
+    print(json.dumps(payload, indent=2))
+    _emit_hint()
+    return 0
+
+
+def cmd_changes(args) -> int:
+    return _window_command(args, "changes")
+
+
+def cmd_incident(args) -> int:
+    return _window_command(args, "incident")
 
 
 def cmd_demo(args) -> int:
@@ -566,6 +712,9 @@ def cmd_verify(args) -> int:
     except (OSError, json.JSONDecodeError) as e:
         print(json.dumps({"ok": False, "problems": [f"cannot read receipt: {e}"]}, indent=2))
         return 1
+    window_spec = receipt.get("window")
+    asff_hash = receipt.get("asff_sha256")
+    asff_path = out / ASFF_FILE
 
     # 1. The expected artefact set is fixed in code, not taken from the receipt.
     want = set(ARTIFACT_SET) | ({AGENTS_ARTIFACT} if receipt.get("agents_sha256") else set())
@@ -590,6 +739,14 @@ def cmd_verify(args) -> int:
             problems.append(f"artifact_missing: {name}")
         elif _sha_file(p) != expected_hash:
             problems.append(f"artifact_mismatch: {name}")
+
+    if asff_hash:
+        if not asff_path.exists():
+            problems.append("asff_missing: findings.asff.json is missing")
+        elif _sha_file(asff_path) != asff_hash:
+            problems.append("asff_mismatch: findings.asff.json does not match its recorded hash")
+    elif asff_path.exists():
+        problems.append("asff_unrecorded: findings.asff.json exists but the receipt has no asff_sha256")
 
     # 3. Limits and anchoring are part of what a receipt is.
     if not receipt.get("not_proven"):
@@ -625,7 +782,8 @@ def cmd_verify(args) -> int:
                 try:
                     try:
                         _analyse(src, tmp, agents, scope=receipt.get("scope"),
-                                 redact=bool(receipt.get("redacted")))
+                                 redact=bool(receipt.get("redacted")),
+                                 window=window_spec, asff_format=bool(asff_hash))
                     except SystemExit as e:
                         problems.append(f"scope_invalid: {e}")
                         raise _ScopeAbort()
@@ -633,7 +791,8 @@ def cmd_verify(args) -> int:
                     # Fields added after a receipt was issued are optional: an old
                     # receipt must keep verifying, it just cannot assert them.
                     OPTIONAL_NEW = {"build_id", "redacted", "alias_map_sha256",
-                                    "scoped", "whole_export_denominator", "whole_export_value"}
+                                    "scoped", "whole_export_denominator", "whole_export_value",
+                                    "window", "asff_sha256"}
                     allowed_extra = {"bundle_sha256"} if "bundle_sha256" in receipt else set()
                     if not (set(fresh) - set(receipt)) <= OPTIONAL_NEW | allowed_extra:
                         problems.append(
@@ -654,6 +813,14 @@ def cmd_verify(args) -> int:
                             continue
                         if a.read_bytes() != b.read_bytes():
                             artifact_diffs.append(name)
+                    if asff_hash:
+                        fresh_asff = tmp / ASFF_FILE
+                        if not fresh_asff.exists():
+                            problems.append("asff_recompute_missing: fresh run did not produce findings.asff.json")
+                        elif _sha_file(fresh_asff) != asff_hash:
+                            problems.append("asff_mismatch: findings.asff.json differs from a fresh run")
+                        elif asff_path.exists() and asff_path.read_bytes() != fresh_asff.read_bytes():
+                            problems.append("asff_mismatch: findings.asff.json differs from a fresh run")
                     counts_match = (fresh.get("numerator") == receipt.get("numerator")
                                     and fresh.get("denominator") == receipt.get("denominator")
                                     and fresh.get("value") == receipt.get("value"))
@@ -744,8 +911,37 @@ def build_parser() -> argparse.ArgumentParser:
                    help="exclude the documented platform-plumbing event list")
     a.add_argument("--redact", action="store_true",
                    help="replace role names with stable role-NN aliases in every output")
+    a.add_argument("--format", choices=("report", "asff"), default="report",
+                   help="write findings.asff.json for Security Hub in addition to the report")
     a.add_argument("--out", required=True)
     a.set_defaults(fn=cmd_analyze)
+
+    def _add_window_command(name, default_since, help_text, fn):
+        p = sub.add_parser(name, help=help_text)
+        p.add_argument("path")
+        p.add_argument("--agents", default=None)
+        p.add_argument("--exclude-role", action="append", default=None, metavar="ROLE",
+                       help="exclude events for this role; case-sensitive exact match (repeatable)")
+        p.add_argument("--exclude-event", action="append", default=None, metavar="EVENT",
+                       help="exclude this event name; case-sensitive exact match (repeatable)")
+        p.add_argument("--exclude-plumbing", action="store_true",
+                       help="exclude the documented platform-plumbing event list")
+        p.add_argument("--redact", action="store_true",
+                       help="replace role names with stable role-NN aliases in every output")
+        p.add_argument("--since", default=default_since, metavar="DURATION",
+                       help=f"window length ending at the latest eventTime in the export (default: {default_since})")
+        p.add_argument("--format", choices=("report", "asff"), default="report",
+                       help="write findings.asff.json for Security Hub in addition to the report")
+        p.add_argument("--out", required=True)
+        p.set_defaults(fn=fn)
+        return p
+
+    _add_window_command("changes", "7d",
+                        "weekly view of changes in the export (default --since 7d)",
+                        cmd_changes)
+    _add_window_command("incident", "2h",
+                        "incident view of the last window in the export (default --since 2h)",
+                        cmd_incident)
 
     b = sub.add_parser("bundle", help="write a counts-only bundle.json")
     b.add_argument("out")

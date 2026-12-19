@@ -26,6 +26,7 @@ INCLUDE = [
     "src/whodid/attribution.py",
     "src/whodid/report.py",
     "src/whodid/cli.py",
+    "src/whodid/asff.py",
     "tests/test_whodid.py",
     "tests/test_integration.py",
     "pyproject.toml",

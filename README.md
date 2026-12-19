@@ -50,6 +50,31 @@ computable. It will not guess a number and call it coverage.
 
 ---
 
+## Weekly changes and incident views
+
+`whodid changes` and `whodid incident` run the same attribution over a window of
+the export. The window ends at the latest `eventTime` in the export; `--since`
+sets its length (`7d` by default for `changes`, `2h` for `incident`). Scope flags
+and `--redact` work here too.
+
+```bash
+whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./out
+whodid incident ./my-cloudtrail-export --agents ./agents.yml --since 2h --out ./out
+```
+
+The report and receipt record the window (anchor, start, end and event counts),
+and `verify` replays it. Events outside the window are outside the view.
+
+`--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
+findings (SchemaVersion `2018-10-08`) with one finding per unattributed non-human
+mutating management event in the view. Import it yourself with
+`aws securityhub batch-import-findings --findings file://findings.asff.json`;
+whodid makes no AWS call. ASFF output carries the AWS account ID that Security
+Hub requires, so `--redact` and `--format asff` cannot be combined. OCSF is not
+included in this release.
+
+---
+
 ## What the report tells you
 
 Page one is the number, with its denominator — or, with no `agents.yml`, the words
