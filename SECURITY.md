@@ -48,4 +48,4 @@ maintainers until an advisory is published.
 
 ## Supported versions
 
-`0.1.x`. Security fixes go to the latest 0.1 release; there are no backports.
+`0.3.x`. Security fixes go to the latest 0.3 release; there are no backports.
