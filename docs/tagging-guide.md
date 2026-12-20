@@ -1,10 +1,5 @@
 # Tagging guide: declare an agent context in CloudTrail with `AWS_SDK_UA_APP_ID`
 
-> **v0.3.0 documentation.** This guide is planned for the v0.3.0 release on
-> 3 January 2027. The current PyPI release is 0.2.0. It describes a
-> documentation technique and makes no change to `whodid`'s attribution or
-> coverage results.
-
 `AWS_SDK_UA_APP_ID` sets a **declared context label** for the SDK process that
 sets it. The environment variable is process-wide. Boto3 clients created in that
 process are expected to add the label to their requests; that is general SDK

@@ -68,6 +68,16 @@ The control rerun shows v0.1.1 reproduces the Run 1 figures on the same export:
 export processed by the later tool version; it is a regression control, not
 another account or window.
 
+## v0.3.0 rerun (released package)
+
+The released `agent-whodid` 0.3.0 package (build `0.3.0+2f257474ab4f`) was rerun
+privately on both exports. It reproduced the counts: T1 (Run 1) 8/519 = 1.54 %
+whole, 8/21 = 38.10 % plumbing-scoped and 8/22 = 36.36 %
+two-platform-role-scoped; T1_second (Run 2) 8/538 = 1.49 % whole, 8/24 = 33.33 %
+plumbing-scoped and 8/39 = 20.51 % two-platform-role-scoped. All six runs verified
+(`ok: true`; no problems). These released-package results are separate from the
+historical v0.1.0/v0.1.1 figures and do not change the historical figures.
+
 
 ## How to read the numbers
 

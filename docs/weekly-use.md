@@ -2,8 +2,6 @@
 
 **whodid counts non-human mutations. Non-human does not mean AI agent.**
 
-> **v0.3.0 preview.** `whodid changes` is planned for 3 January 2027 and is not in the current 0.2.0 PyPI release.
-
 **whodid is a local, read-only CLI.** It reads a CloudTrail export you already
 have and starts from the account log: it lists non-human mutations that cannot be
 attributed to a named agent from the log alone. It makes no AWS calls, no network
@@ -30,7 +28,7 @@ named agent for that event.
 ## Install and try the synthetic sample
 
 ```bash
-python -m pip install agent-whodid
+python -m pip install "agent-whodid>=0.3.0"
 whodid demo --out ./demo
 ```
 
@@ -45,20 +43,18 @@ not an analysis of your account. No AWS credentials are needed. Read the generat
 synthetic demo report: [sample-report.html](sample-report.html) (also
 [Markdown](sample-report.md)); it opens without install and contains demo data.
 
-## v0.3.0 (after release): weekly changes view
+## Try the weekly changes view
 
-`whodid changes` is planned for v0.3.0 and is not in the current 0.2.0 package.
-After release, install `agent-whodid>=0.3.0` and run:
+Run the 7-day window on the synthetic demo trail:
 
 ```bash
 whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week
 ```
 
-## v0.3.0 (after release): run it on your export
-
-Requires v0.3.0. `pip install agent-whodid` installs 0.2.0 until release.
+## Run it on your export
 
 ```bash
+python -m pip install "agent-whodid>=0.3.0"
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
 whodid verify ./weekly-report
 ```
@@ -93,9 +89,7 @@ Without `agents.yml`, whodid runs in candidate mode, reports the distinct
 non-human roles it saw, and prints no percentage. It will not guess a number and
 call it coverage.
 
-## v0.3.0 (after release): weekly recipe and cron
-
-Requires v0.3.0. The recipe and optional flags use the `changes` command.
+## Weekly recipe and cron
 
 Refresh your own export before running the tool. The window anchors on the
 export's latest `eventTime`, not on wall-clock time.
@@ -127,7 +121,7 @@ The cron line does not refresh the export; a stale export reports a stale week.
 On Windows, run the same `whodid` commands from Task Scheduler. `--since` accepts
 positive durations such as `1d`, `7d` and `14d`; the default for `changes` is `7d`.
 
-Optional flags (v0.3.0, after release):
+Optional flags:
 
 ```bash
 whodid changes ./export --agents ./agents.yml --since 7d --format asff --out ./out

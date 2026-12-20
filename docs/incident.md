@@ -2,8 +2,6 @@
 
 **whodid counts non-human mutations. Non-human does not mean AI agent.**
 
-> **v0.3.0 preview.** `whodid incident` is planned for 3 January 2027 and is not in the current 0.2.0 PyPI release.
-
 **whodid is a local, read-only CLI.** It reads a CloudTrail export you supply and
 starts from the account log: it lists non-human mutations that cannot be attributed to
 a named agent from the log alone. It makes no AWS calls, opens no network
@@ -32,10 +30,8 @@ unanchored and is not proof that the underlying logs are true.
 
 ## Run the 2-hour view
 
-Requires v0.3.0. `pip install agent-whodid` installs 0.2.0 until release.
-
 ```bash
-python -m pip install agent-whodid
+python -m pip install "agent-whodid>=0.3.0"
 whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
 whodid verify ./incident-view
 ```
@@ -73,8 +69,6 @@ determine intent, business impact, data-plane effects, endpoint activity or
 whether a person authorised an action.
 
 ## If you use Security Hub CSPM
-
-Requires v0.3.0.
 
 ```bash
 whodid incident ./export.json --agents ./agents.yml --since 2h --format asff --out ./incident-view

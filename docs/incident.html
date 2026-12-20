@@ -23,19 +23,17 @@
     </nav>
   </div>
 </header>
-<div class="site-release"><strong>Current PyPI release: 0.2.0.</strong> v0.3.0 is planned for 3 January 2027 and adds the <code>changes</code> and <code>incident</code> commands.</div>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
 <main class="prose">
 <h1>When an AI agent changed something in AWS: the incident view, once you have the export</h1>
 <p><strong>whodid counts non-human mutations. Non-human does not mean AI agent.</strong></p>
-<blockquote><p><strong>v0.3.0 preview.</strong> <code>whodid incident</code> is planned for 3 January 2027 and is not in the current 0.2.0 PyPI release.</p></blockquote>
 <p><strong>whodid is a local, read-only CLI.</strong> It reads a CloudTrail export you supply and starts from the account log: it lists non-human mutations that cannot be attributed to a named agent from the log alone. It makes no AWS calls, opens no network connection, and does not upload your export. Management events; not a complete record.</p>
 <p>This page is for the short view during an incident. It is not a substitute for your incident-response process, legal holds, backup or AWS support.</p>
 <h2>Get the export</h2>
 <ol><li><strong>Your process may require preserving the relevant CloudTrail event history and recording the account, region, window and export time.</strong> Retention is finite and managed by you.</li><li><strong>Export the window you need.</strong> Your process may require exporting it through your normal CloudTrail path to a local file or directory. The console Event history download is CSV or JSON; whodid reads JSON, JSONL and <code>.json.gz</code> files and does not parse CSV, so choose the JSON download or a trail log archive. Your process may call for keeping the original files unchanged.</li><li><strong>Remember who does what.</strong> whodid does not call AWS, does not create or change resources, and does not preserve logs or create a legal hold. It is not a preservation tool.</li></ol>
 <p><strong>whodid output.</strong> whodid writes a local receipt and input manifest; the receipt is unanchored and is not proof that the underlying logs are true.</p>
 <h2>Run the 2-hour view</h2>
-<p>Requires v0.3.0. <code>pip install agent-whodid</code> installs 0.2.0 until release.</p>
-<pre><code class="language-bash">python -m pip install agent-whodid
+<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.0&quot;
 whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
 whodid verify ./incident-view</code></pre>
 <p><code>incident --since 2h</code> is a preset window over the supplied export. The window ends at the export's latest <code>eventTime</code>, and both ends are inclusive. There is no explicit anchor or <code>--until</code> flag in v0.3.0: if you need a particular period, export records up to the period end (or use a different positive <code>--since</code> duration). The window is not anchored to wall-clock time.</p>
@@ -45,7 +43,6 @@ whodid verify ./incident-view</code></pre>
 <p>Attributed means the role is listed in <code>agents.yml</code> and no sibling-session fan-out was flagged. It does not verify that the agent performed the action.</p>
 <p>The report answers what the supplied export can tie to named agents. It does not determine intent, business impact, data-plane effects, endpoint activity or whether a person authorised an action.</p>
 <h2>If you use Security Hub CSPM</h2>
-<p>Requires v0.3.0.</p>
 <pre><code class="language-bash">whodid incident ./export.json --agents ./agents.yml --since 2h --format asff --out ./incident-view</code></pre>
 <p>This adds <code>findings.asff.json</code>, a JSON array shaped to the documented ASFF required fields. It is <strong>not</strong> a Security Hub CSPM submission and is <strong>not validated by Security Hub CSPM</strong> here. BatchImportFindings accepts at most 100 findings per call, so split larger arrays; import each chunk in the region and AWS account named by <code>ProductArn</code> and <code>AwsAccountId</code>. ASFF output requires <code>--agents</code> (named mode) and cannot be combined with <code>--redact</code>. whodid makes no AWS call.</p>
 <h2>Share with responders</h2>

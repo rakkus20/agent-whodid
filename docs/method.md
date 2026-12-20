@@ -2,7 +2,7 @@
 
 **Measurement definition:** v0.1 (January 2027; this page). This is a versioned
 definition, not a product release number.
-**Current PyPI release:** 0.2.0; `changes` and `incident` are planned for 3 January 2027.
+**Current PyPI release:** 0.3.0.
 **Attribution JSON schema string:** `attribution.json` in v0.3.0 carries
 `"schema": "whodid-attribution/2"`. This schema string is separate from the
 measurement-definition version; it names the shape of the JSON output, not the
@@ -88,7 +88,7 @@ heuristic; a principal can vary names or timing and avoid it.
 `unknown_principal`, `service_linked`, `no_session` and (candidate mode)
 `candidate`.
 
-## Planned: Windows in v0.3.0
+## Windows in v0.3.0
 
 `whodid changes` defaults to `--since 7d`; `whodid incident` defaults to
 `--since 2h`. `--since` accepts positive `<n><s|m|h|d|w>` durations.
@@ -118,7 +118,7 @@ explicit anchor or `--until` flag.
 - `verify` — recomputes the run and checks artifacts; it is not a claim that the
   underlying logs are true.
 
-## Planned: ASFF and OCSF status in v0.3.0
+## ASFF and OCSF status in v0.3.0
 
 **ASFF.** `--format asff` on `analyze`, `changes` or `incident` writes
 `findings.asff.json`, a JSON array with one ASFF finding per unattributed
@@ -142,7 +142,7 @@ customer-side step.
 
 ## Test-vector pointers
 
-Repository paths (these exist in the v0.3.0 source, not the 0.2.0 release):
+Repository paths in the v0.3.0 tree:
 
 - `tests/oracle/cases.json` — hand-computed oracle written from the rules, not
   produced by the generator. Cases cover an unlisted role, fan-out at exactly 60
