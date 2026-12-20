@@ -27,6 +27,14 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 >
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
 > alternative (`python -m pip install -e .`); the sdist and wheel are built from the release tag.
+>
+> Current PyPI release: **0.3.0**. This source tree adds the `lookup-events` input and windowed commands.
+>
+> If you use `uv`, the synthetic demo can be run without a separate install:
+>
+> ```bash
+> uvx --from agent-whodid whodid demo --out ./demo
+> ```
 
 Then on your own export:
 
@@ -47,6 +55,65 @@ roles:
 **Without `agents.yml`** the tool runs in **candidate mode**: it prints *no percentage*,
 lists how many distinct non-human roles it saw, and states that named coverage is not
 computable. It will not guess a number and call it coverage.
+
+---
+
+## Export formats and a local `lookup-events` recipe
+
+whodid reads local `.json`, `.jsonl` and `.json.gz` files, or a directory of them.
+
+- **Trail log archives:** CloudTrail JSON with a top-level `Records` array, or per-event JSONL.
+- **AWS CLI `lookup-events` JSON:** output from `aws cloudtrail lookup-events --output json` has a top-level `Events` array; each item's `CloudTrailEvent` string or object is unwrapped.
+- **Console Event history JSON downloads:** JSON downloads in the `Records` shape are accepted; this has not been tested against a live download. The CSV download is not parsed.
+
+Wrappers in a bare array or JSONL are also unwrapped. Malformed lines or lookup entries are skipped and counted in `bad_lines`; duplicate `eventID` values are removed by normalisation. If the lookup-events document carries a top-level `NextToken`, whodid warns that the export may be paginated or truncated.
+
+whodid makes no AWS call. To create a local management-event export for one region and window, run the AWS CLI yourself:
+
+```bash
+aws cloudtrail lookup-events \
+  --region us-east-1 \
+  --start-time 2026-12-08T00:00:00Z \
+  --end-time 2026-12-15T00:00:00Z \
+  --output json > lookup-events.json
+
+whodid analyze ./lookup-events.json --agents ./agents.yml --out ./out
+```
+
+Leave the CLI's default pagination enabled for a complete result set. `lookup-events` returns management events from the last 90 days; the JSON can contain account IDs, ARNs, session names and object keys, so keep it local. On Windows PowerShell, write the JSON with `Out-File -Encoding utf8` rather than `>`, because `>` can produce UTF-16.
+
+---
+
+## Weekly changes and incident views
+
+`whodid changes` and `whodid incident` run the same attribution over a window of
+the export. The window ends at the latest `eventTime` in the export; `--since`
+sets its length (`7d` by default for `changes`, `2h` for `incident`). Scope flags
+and `--redact` work here too.
+
+```bash
+whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./out
+whodid incident ./my-cloudtrail-export --agents ./agents.yml --since 2h --out ./out
+```
+
+The report and receipt record the window (anchor, start, end and event counts),
+and `verify` replays it. Events outside the window are outside the view.
+`events_in_window` counts **raw records** in the window **before duplicate-ID
+removal**; attribution and coverage use the normalised event set.
+
+`--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
+findings (SchemaVersion `2018-10-08`) with one finding per unattributed non-human
+mutating management event in the view. The output is shaped to the documented
+required fields; it is **not validated by Security Hub** here. Import is a
+customer-side step and is not a single-command import: Security Hub's
+`BatchImportFindings` accepts at most **100 findings per call**, so split larger
+arrays into chunks of 100 or fewer and import each chunk. Import each chunk in the
+region and AWS account named by its findings' `ProductArn` and `AwsAccountId` (one
+import per region for a multi-region export). `--format asff` requires `--agents`
+(named mode); `--redact` and `--format asff` cannot be combined because ASFF
+carries the account ID. The findings include every unattributed non-human
+mutating management event in scope, **including `service_linked` events**.
+whodid makes no AWS call. OCSF is not included in this release.
 
 ---
 

@@ -2,7 +2,9 @@
 
 Handles what a real S3 export looks like: nested directories, `.json`, `.jsonl`
 and `.json.gz`, UTF-8 BOMs, and JSONL whose first key is `eventVersion` rather
-than `eventID`. Bad records are counted, never fatal; zero records is fatal.
+than `eventID`. It also unwraps AWS CLI `cloudtrail lookup-events --output json`
+documents (top-level `Events`, each with a `CloudTrailEvent` string or object).
+Bad records are counted, never fatal; zero records is fatal.
 """
 
 from __future__ import annotations
@@ -147,7 +149,6 @@ def principal_of(ev: dict) -> dict:
         role_name = ui.get("invokedBy", "") or ""
 
     is_service = ptype == "AWSService" or role_name.startswith("AWSServiceRoleFor")
-    is_service = ptype == "AWSService" or role_name.startswith("AWSServiceRoleFor")
     HUMAN_TYPES = {"IAMUser", "Root", "FederatedUser", "IdentityCenterUser",
                    "WebIdentityUser", "SAMLUser", "AWSIdentityCenterUser"}
     issuer_type = str(issuer.get("type", "")).lower()
@@ -164,7 +165,6 @@ def principal_of(ev: dict) -> dict:
         "session_name": session_name,
         "is_human": is_human,
         "is_service": is_service,
-        "is_unknown_type": is_unknown,
         "is_unknown_type": is_unknown,
         "access_key_id_redacted": redact_access_key(ui.get("accessKeyId", "") or ""),
     }
@@ -197,32 +197,79 @@ def _read_text(p: Path) -> str:
     return raw.decode("utf-8-sig", errors="replace")
 
 
+def _unwrap_lookup_events(items: list) -> tuple:
+    """Unwrap AWS CLI lookup-events entries; return (records, malformed_entries)."""
+    records, bad = [], 0
+    for item in items:
+        if not isinstance(item, dict):
+            bad += 1
+            continue
+        raw = item.get("CloudTrailEvent")
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                bad += 1
+                continue
+        if not isinstance(raw, dict) or not raw:
+            bad += 1
+            continue
+        records.append(raw)
+    return records, bad
+
+
+def _unwrap_wrapper_items(items: list) -> tuple:
+    """Unwrap only lookup wrappers inside a mixed list; return (records, bad)."""
+    records, bad = [], 0
+    for item in items:
+        if isinstance(item, dict) and "CloudTrailEvent" in item:
+            recs, nbad = _unwrap_lookup_events([item])
+            records.extend(recs)
+            bad += nbad
+        else:
+            records.append(item)
+    return records, bad
+
+
 def _records_from_text(text: str) -> tuple:
-    """Return (records, bad_lines). Sniffs JSON document vs JSONL by content."""
+    """Return (records, bad_lines, next_token). Sniffs JSON document vs JSONL."""
     stripped = text.strip()
     if not stripped:
-        return [], 0
+        return [], 0, False
     if stripped[0] == "[":
         try:
             doc = json.loads(stripped)
-            return (doc if isinstance(doc, list) else []), 0
+            if isinstance(doc, list):
+                records, bad = _unwrap_wrapper_items(doc)
+                return records, bad, False
+            return [], 0, False
         except json.JSONDecodeError:
-            return [], 1
+            return [], 1, False
     if stripped[0] == "{":
         # A single JSON document, or JSONL. Try the document first.
         try:
             doc = json.loads(stripped)
             if isinstance(doc, dict):
+                if "Events" in doc:
+                    if isinstance(doc["Events"], list):
+                        recs, bad = _unwrap_lookup_events(doc["Events"])
+                        return recs, bad, bool(doc.get("NextToken"))
+                    return [], 1, bool(doc.get("NextToken"))
+                if "CloudTrailEvent" in doc:
+                    recs, bad = _unwrap_lookup_events([doc])
+                    return recs, bad, bool(doc.get("NextToken"))
                 if isinstance(doc.get("Records"), list):
-                    return doc["Records"], 0
+                    return doc["Records"], 0, False
                 if any(k in doc for k in ("eventID", "eventName", "eventVersion")):
-                    return [doc], 0  # a single JSONL record that also parsed as a document
-                return [], 0
+                    return [doc], 0, False  # a single JSONL record that also parsed as a document
+                return [], 0, False
             if isinstance(doc, list):
-                return doc, 0
+                records, bad = _unwrap_wrapper_items(doc)
+                return records, bad, False
         except json.JSONDecodeError:
             pass  # fall through to line-by-line
     records, bad = [], 0
+    next_token = False
     for line in stripped.splitlines():
         line = line.strip()
         if not line:
@@ -233,25 +280,42 @@ def _records_from_text(text: str) -> tuple:
             bad += 1
             continue
         if isinstance(obj, dict):
-            if isinstance(obj.get("Records"), list):
+            if "Events" in obj:
+                if isinstance(obj["Events"], list):
+                    recs, nbad = _unwrap_lookup_events(obj["Events"])
+                    records.extend(recs)
+                    bad += nbad
+                else:
+                    bad += 1
+                if obj.get("NextToken"):
+                    next_token = True
+            elif "CloudTrailEvent" in obj:
+                recs, nbad = _unwrap_lookup_events([obj])
+                records.extend(recs)
+                bad += nbad
+            elif isinstance(obj.get("Records"), list):
                 records.extend(obj["Records"])
             else:
                 records.append(obj)
         elif isinstance(obj, list):
-            records.extend(obj)
-    return records, bad
+            recs, nbad = _unwrap_wrapper_items(obj)
+            records.extend(recs)
+            bad += nbad
+    return records, bad, next_token
 
 
-def load_source(path) -> tuple:
+def load_source(path, allow_empty: bool = False) -> tuple:
     """Load records from a file or a tree. Returns (records, meta, manifest)."""
     p = Path(path)
     files = collect_files(p)
     root = p if p.is_dir() else p.parent
     records, per_file, bad_total = [], [], 0
+    next_token = False
     for f in files:
         text = _read_text(f)
-        recs, bad = _records_from_text(text)
+        recs, bad, file_next_token = _records_from_text(text)
         bad_total += bad
+        next_token = next_token or file_next_token
         rel = f.relative_to(root).as_posix()
         per_file.append({
             "path": rel,
@@ -261,7 +325,7 @@ def load_source(path) -> tuple:
         })
         records.extend(recs)
 
-    if not records:
+    if not records and not allow_empty:
         raise SystemExit(f"no CloudTrail events found under {p} (files={len(files)}, bad_lines={bad_total})")
 
     manifest = {
@@ -272,6 +336,8 @@ def load_source(path) -> tuple:
         "bad_lines": bad_total,
         "input_files": len(files),
     }
+    if next_token:
+        manifest["next_token"] = True
     meta = {}
     mp = (root / "meta.json") if root.is_dir() else (p.parent / "meta.json")
     if mp.is_file():
@@ -342,6 +408,8 @@ def normalise(records: list, meta: dict | None = None, manifest: dict | None = N
         warnings.append("partial regions: management events are incomplete")
     if manifest and manifest.get("bad_lines"):
         warnings.append(f"{manifest['bad_lines']} unparsable line(s) were skipped")
+    if manifest and manifest.get("next_token"):
+        warnings.append("lookup-events output contains NextToken: the export may be paginated or truncated")
 
     coverage = {
         "window": {

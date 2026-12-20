@@ -261,6 +261,111 @@ def _invertibility_html(rev: dict) -> str:
 {notes}
 """
 
+
+def _window_md(win: dict) -> list:
+    if not win.get("from") and not win.get("to"):
+        return [
+            "## Window", "",
+            f"This run is the **{win.get('command')}** view for the last **{win.get('since')}**. "
+            "**No events with a parseable eventTime are in the export; the window is empty.**",
+            "",
+            "- Events in window: **0**",
+            f"- Records excluded without a parseable eventTime: {win.get('excluded_without_event_time')}",
+            "",
+            "Window counts are raw records before duplicate-ID removal.",
+            "",
+        ]
+    return [
+        "## Window", "",
+        f"This run is the **{win.get('command')}** view: the last **{win.get('since')}** of the "
+        f"export ({win.get('duration_seconds')} seconds), ending at the latest eventTime in the "
+        f"export. Window: **{win.get('from')}** to **{win.get('to')}**.",
+        "",
+        f"- Events in window: **{win.get('events_in_window')}**",
+        f"- Events before window: {win.get('events_before_window')}",
+        f"- Events excluded without a parseable eventTime: {win.get('excluded_without_event_time')}",
+        "",
+        "Events inside the window are analysed; the rest of the export is outside this view. "
+        "Window counts are raw records before duplicate-ID removal.",
+        "",
+    ]
+
+
+def _window_html(win: dict) -> str:
+    esc = _html.escape
+    if not win.get("from") and not win.get("to"):
+        return f"""
+<h2>Window</h2>
+<p>This run is the <b>{esc(str(win.get('command')))}</b> view for the last
+<b>{esc(str(win.get('since')))}</b>. <b>No events with a parseable eventTime are in the export; the
+window is empty.</b></p>
+<ul>
+<li>Events in window: <b>0</b></li>
+<li>Records excluded without a parseable eventTime: {esc(str(win.get('excluded_without_event_time')))}</li>
+</ul>
+<p>Window counts are raw records before duplicate-ID removal.</p>
+"""
+    return f"""
+<h2>Window</h2>
+<p>This run is the <b>{esc(str(win.get('command')))}</b> view: the last <b>{esc(str(win.get('since')))}</b> of the
+export ({esc(str(win.get('duration_seconds')))} seconds), ending at the latest eventTime in the export.
+Window: <b>{esc(str(win.get('from')))}</b> to <b>{esc(str(win.get('to')))}</b>.</p>
+<ul>
+<li>Events in window: <b>{esc(str(win.get('events_in_window')))}</b></li>
+<li>Events before window: {esc(str(win.get('events_before_window')))}</li>
+<li>Events excluded without a parseable eventTime: {esc(str(win.get('excluded_without_event_time')))}</li>
+</ul>
+<p>Events inside the window are analysed; the rest of the export is outside this view.
+Window counts are raw records before duplicate-ID removal.</p>
+"""
+
+
+def _asff_md(info: dict) -> list:
+    n = int(info.get("findings", 0))
+    if n:
+        body = (f"`{info.get('file')}` contains **{n}** ASFF finding"
+                f"{'s' if n != 1 else ''} (SchemaVersion `{info.get('schema_version')}`) for AWS "
+                "Security Hub. One finding is emitted per unattributed non-human mutating "
+                "management event.")
+    else:
+        body = (f"`{info.get('file')}` is an empty ASFF array (SchemaVersion "
+                f"`{info.get('schema_version')}`): no unattributed non-human mutating management "
+                "events in scope.")
+    return ["## Security Hub ASFF", "", body, "",
+            "Import is a customer-side step and is not a single-command import. Security Hub's "
+            "BatchImportFindings accepts at most 100 findings per call, so split larger arrays "
+            "into chunks of 100 or fewer. Import each chunk in the region and AWS account named "
+            "by the finding's ProductArn and AwsAccountId. The output is shaped to the documented "
+            "required ASFF fields and is not validated by Security Hub; whodid makes no AWS call. "
+            "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`. "
+            "Findings include `service_linked` unattributed events and cover every unattributed "
+            "non-human mutating management event in scope.", ""]
+
+
+def _asff_html(info: dict) -> str:
+    esc = _html.escape
+    n = int(info.get("findings", 0))
+    if n:
+        body = (f"<code>{esc(str(info.get('file')))}</code> contains <b>{n}</b> ASFF finding"
+                f"{'s' if n != 1 else ''} (SchemaVersion <code>{esc(str(info.get('schema_version')))}</code>) "
+                "for AWS Security Hub. One finding is emitted per unattributed non-human mutating "
+                "management event.")
+    else:
+        body = (f"<code>{esc(str(info.get('file')))}</code> is an empty ASFF array (SchemaVersion "
+                f"<code>{esc(str(info.get('schema_version')))}</code>): no unattributed non-human "
+                "mutating management events in scope.")
+    return f"""
+<h2>Security Hub ASFF</h2>
+<p>{body}</p>
+<p>Import is a customer-side step and is not a single-command import. Security Hub's
+BatchImportFindings accepts at most 100 findings per call, so split larger arrays into chunks
+of 100 or fewer. Import each chunk in the region and AWS account named by the finding's
+ProductArn and AwsAccountId. The output is shaped to the documented required ASFF fields and
+is not validated by Security Hub; whodid makes no AWS call. ASFF requires <code>--agents</code>
+(named mode) and cannot be combined with <code>--redact</code>.</p>
+"""
+
+
 def render_md(ctx: dict) -> str:
     a = ctx["attribution"]
     cov = ctx["coverage"]
@@ -272,7 +377,12 @@ def render_md(ctx: dict) -> str:
         "## The number",
         "",
     ]
-    if named:
+    if named and a.get("coverage") is None:
+        lines += [
+            "**Named coverage is not computable for this window: no non-human mutating management events (denominator 0).**",
+            "",
+        ]
+    elif named:
         if sc:
             we = sc.get("whole_export", {})
             w = we.get("non_human_mutating", 0)
@@ -314,6 +424,9 @@ def render_md(ctx: dict) -> str:
             "- Supply `agents.yml` listing your agent role names to get a named number.",
             "",
         ]
+    win = ctx.get("window")
+    if win:
+        lines += _window_md(win)
     sc = ctx.get("scope")
     if sc:
         lines += _scope_md(sc, named)
@@ -356,6 +469,8 @@ def render_md(ctx: dict) -> str:
 
     if ctx.get("invertibility"):
         lines += _invertibility_md(ctx["invertibility"])
+    if ctx.get("asff"):
+        lines += _asff_md(ctx["asff"])
 
     attr_header = "Named attributed" if named else "Named attributed (n/a)"
     lines += ["## Attribution by role", "", f"| Role | Mutating events | {attr_header} |", "|---|---:|---:|"]
@@ -427,7 +542,12 @@ def render_html(ctx: dict) -> str:
 
     named = a.get("named_coverage_available", a.get("mode") == "named")
     sc_h = ctx.get("scope")
-    if named and sc_h:
+    if named and a.get("coverage") is None:
+        number_block = (
+            '<p class="big">not computable</p>'
+            '<p class="sub">Named coverage is not computable for this window: no non-human '
+            'mutating management events (denominator 0).</p>')
+    elif named and sc_h:
         we = sc_h.get("whole_export", {})
         w = we.get("non_human_mutating", 0)
         i = a["non_human_mutating"]
@@ -457,6 +577,8 @@ def render_html(ctx: dict) -> str:
 
     scope_block = _scope_html(ctx["scope"], named) if sc_h else ""
     invert_html = _invertibility_html(ctx["invertibility"]) if ctx.get("invertibility") else ""
+    window_html = _window_html(ctx["window"]) if ctx.get("window") else ""
+    asff_html = _asff_html(ctx["asff"]) if ctx.get("asff") else ""
     mode_banner = ("" if a["mode"] == "named" else
                    '<p class="warn">Candidate mode: no <code>agents.yml</code>. No named coverage is computed. The roles below are candidates; supply an agent list to turn this into a named number.</p>')
     role_header = "Named attributed" if named else "Named attributed (n/a)"
@@ -495,7 +617,7 @@ footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid va
 {mode_banner}
 <h2>The number</h2>
 {number_block}
-
+{window_html}
 <h2>Warnings</h2>
 <ul>{warnings_html}</ul>
 
@@ -506,6 +628,7 @@ footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid va
 <h2>Findings</h2>
 {findings_html}
 {invert_html}
+{asff_html}
 <h2>Attribution by role</h2>
 <table><thead><tr><th>Role</th><th>Mutating</th><th>{role_header}</th></tr></thead><tbody>
 {role_rows}
