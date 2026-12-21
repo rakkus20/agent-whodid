@@ -38,10 +38,11 @@ credentials or customer data are included: yes
 - **Receipt input SHA-256:** the `input_manifest.root_sha256` value in
   `receipt.json`.
 - **`receipt.json` SHA-256:** hash the `receipt.json` file itself after the run.
-  Use the directory you passed to `--out`: `sha256sum <your-out>/receipt.json` on
-  macOS/Linux; `Get-FileHash <your-out>\receipt.json -Algorithm SHA256` in
-  PowerShell. Share the hash, not the file, if you prefer not to post the receipt
-  contents.
+  Use the directory you passed to `--out`: `shasum -a 256 <your-out>/receipt.json`
+  on macOS/Linux; `Get-FileHash <your-out>\receipt.json -Algorithm SHA256` in
+  PowerShell. Hash `receipt.json` after your last whodid command (`bundle`
+  rewrites it). Share the hash, not the file, if you prefer not to post the
+  receipt contents.
 - **Agents mode:** the `mode` field in `receipt.json` (also in `attribution.json`):
   `named` or `candidate`.
 - **Build ID:** `whodid --version` prints `whodid/<build ID>`; the same value is

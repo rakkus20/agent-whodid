@@ -183,7 +183,7 @@ first four characters. The file is never refused for containing them.
 - **Non-human actions need `--agents`.** Without a role list, candidate mode shows a one-line delete/permission count and a denied-attempt count, with no per-agent rows.
 - **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
 - **ASFF re-imports:** findings set `CreatedAt` and `UpdatedAt` to the event time; Security Hub may ignore a changed title or severity when an existing finding `Id` is re-imported unless `UpdatedAt` is newer. Verify before relying on re-import.
-- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text. 
+- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word or a number can alter that text. 
 - **Risk table is curated, not complete.** The explicit IAM/permission/protection table covers common high-risk calls; other mutating names fall through to the prefix rules and their default class.
 
 ---
