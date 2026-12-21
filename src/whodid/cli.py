@@ -278,11 +278,14 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
                          "coverage": mean["coverage"]},
         }
     alias = None
+    resource_names = []
     if redact:
         # Fail closed before touching anything.
         # Replaces every role name in every rendered artefact. The map is derived
         # from the data, so verify rebuilds the same aliases from the same input.
         alias = _alias_map({"agent_roles": mean.get("agent_roles") or []}, parsed["events"])
+        resource_names = sorted({str(e.get("resource")) for e in scoped_events
+                                 if e.get("resource")})
         mean = _redact(mean, alias)
         _check_alias_safe(alias)
         scope_meta = _redact(scope_meta, alias) if scope_meta else None
@@ -411,7 +414,7 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         (out / "events.normalised.jsonl").unlink(missing_ok=True)
         # Scan the scratch directory; only a clean run is published.
         try:
-            _assert_no_leaks(out, alias, skip=("agents.yml",))
+            _assert_no_leaks(out, alias, skip=("agents.yml",), extra_names=resource_names)
             # Publish the receipt last: it is the run's commit marker.
             ordered = [p for p in out.iterdir() if p.name != "receipt.json"]
             ordered += [p for p in out.iterdir() if p.name == "receipt.json"]
@@ -489,14 +492,17 @@ def _write_bundle(out: Path) -> dict:
     return bundle
 
 def _redact_events(events: list, alias: dict) -> list:
-    """Alias the principal inside each event, so tables and attribution agree."""
+    """Alias principals and remove resources from a redacted report event."""
     out = []
     for e in events:
         p = dict(e.get("principal") or {})
         for key in ("role_name", "session_name", "user_name", "invoked_by"):
             if p.get(key):
                 p[key] = alias.get(p[key], p[key])
-        out.append(dict(e, principal=p))
+        item = dict(e, principal=p)
+        if item.get("resource"):
+            item["resource"] = "—"
+        out.append(item)
     return out
 
 
@@ -522,9 +528,14 @@ def _alias_map(attribution: dict, events=None) -> dict:
     names |= set(attribution.get("unused_agent_roles") or [])
     for e in (events or []):
         p = e.get("principal") or {}
-        for key in ("role_name", "session_name", "user_name", "invoked_by"):
+        for key in ("role_name", "user_name", "invoked_by"):
             if p.get(key):
                 names.add(p[key])
+        session = p.get("session_name")
+        # Synthetic IAM-user sessions (key-prefix fallback or "none") are not
+        # identities to alias and must not become global alias keys.
+        if (session and session != "none" and not p.get("session_is_synthetic")):
+            names.add(session)
     names.discard("")
     names.discard(None)
     return {n: f"role-{i:02d}" for i, n in enumerate(sorted(names), 1)}
@@ -560,8 +571,9 @@ def _redact(obj, alias: dict):
     return walk(obj)
 
 
-def _assert_no_leaks(out: Path, alias: dict, skip=()) -> None:
+def _assert_no_leaks(out: Path, alias: dict, skip=(), extra_names=()) -> None:
     """Post-write guard. Reports counts and file names, never the leaked string."""
+    scan_names = list(alias) + [n for n in extra_names if n and n not in alias]
     bad = []
     for p in sorted(out.rglob("*")):
         if not p.is_file() or p.name in skip:
@@ -570,7 +582,7 @@ def _assert_no_leaks(out: Path, alias: dict, skip=()) -> None:
             text = scanner.decode(p.read_bytes())
         except OSError:
             continue
-        kinds = scanner.scan_text(text, names=list(alias))
+        kinds = scanner.scan_text(text, names=scan_names)
         if kinds:
             bad.append(f"{p.name} ({', '.join(kinds)})")
     if bad:

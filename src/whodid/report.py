@@ -5,12 +5,22 @@ from __future__ import annotations
 from . import reversibility
 
 import html as _html
+import re
 from collections import Counter
 from pathlib import Path
 
 
 def _pct(n: int, d: int) -> str:
     return "%.2f%%" % (100.0 * n / d) if d else "0.00%"
+
+
+ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException",
+                       "UnauthorizedOperation", "Client.UnauthorizedOperation"}
+
+
+def _is_access_denied(code) -> bool:
+    c = str(code or "")
+    return c in ACCESS_DENIED_CODES or bool(re.search(r"Unauthorized[A-Za-z]*$", c))
 
 
 def build(attribution: dict, coverage: dict, events: list, scope: dict | None = None) -> dict:
@@ -102,8 +112,11 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
 
     agent_actions = []
     denied_attempts = []
+    other_failed_attempts = 0
     for e in events:
         p = e.get("principal") or {}
+        if p.get("is_human"):
+            continue
         role = p.get("role_name") or p.get("type") or "unknown"
         session = p.get("session_name") or "none"
         action = {
@@ -117,12 +130,15 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         if e.get("error_code"):
             attempted = e.get("attempted_mutation_class")
             if attempted:
-                item = dict(action)
-                item["mutation_class"] = attempted
-                item["error_code"] = e.get("error_code")
-                denied_attempts.append(item)
+                if _is_access_denied(e.get("error_code")):
+                    item = dict(action)
+                    item["mutation_class"] = attempted
+                    item["error_code"] = e.get("error_code")
+                    denied_attempts.append(item)
+                else:
+                    other_failed_attempts += 1
             continue
-        if not e.get("is_mutating") or p.get("is_human"):
+        if not e.get("is_mutating"):
             continue
         reason = reasons.get(e.get("event_id"))
         if reason == "attributed" and e.get("mutation_class") in ("delete", "permission"):
@@ -131,6 +147,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             agent_actions.append(item)
     agent_actions.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
     denied_attempts.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
+    denied_more = max(0, len(denied_attempts) - 50)
+    denied_attempts = denied_attempts[:50]
     return {
         "scope": scope,
         "attribution": attribution,
@@ -141,6 +159,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "permission_changes": len(perms),
         "agent_actions": agent_actions,
         "denied_attempts": denied_attempts,
+        "denied_more": denied_more,
+        "other_failed_attempts": other_failed_attempts,
         "invertibility": reversibility.summarize(attribution, events),
     }
 
@@ -359,8 +379,9 @@ def _asff_md(info: dict) -> list:
         body = (f"`{info.get('file')}` contains **{n}** ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion `{info.get('schema_version')}`) for AWS "
                 "Security Hub. Findings cover unattributed non-human mutating management "
-                "events (INFORMATIONAL), attributed delete actions (HIGH) and attributed "
-                "permission changes (MEDIUM).")
+                "events and attributed delete/permission actions; severity by mutation class: "
+                "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
+                "their reason text.")
     else:
         body = (f"`{info.get('file')}` is an empty ASFF array (SchemaVersion "
                 f"`{info.get('schema_version')}`): no unattributed management events and no "
@@ -383,8 +404,9 @@ def _asff_html(info: dict) -> str:
         body = (f"<code>{esc(str(info.get('file')))}</code> contains <b>{n}</b> ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion <code>{esc(str(info.get('schema_version')))}</code>) "
                 "for AWS Security Hub. Findings cover unattributed non-human mutating management "
-                "events (INFORMATIONAL), attributed delete actions (HIGH) and attributed "
-                "permission changes (MEDIUM).")
+                "events and attributed delete/permission actions; severity by mutation class: "
+                "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
+                "their reason text.")
     else:
         body = (f"<code>{esc(str(info.get('file')))}</code> is an empty ASFF array (SchemaVersion "
                 f"<code>{esc(str(info.get('schema_version')))}</code>): no unattributed management "
@@ -404,9 +426,11 @@ is not validated by Security Hub; whodid makes no AWS call. ASFF requires <code>
 def _md_actions(ctx: dict) -> list:
     actions = ctx.get("agent_actions") or []
     denied = ctx.get("denied_attempts") or []
-    if not actions and not denied:
+    denied_more = int(ctx.get("denied_more") or 0)
+    other = int(ctx.get("other_failed_attempts") or 0)
+    if not actions and not denied and not denied_more and not other:
         return []
-    out = ["## Agent actions in window", ""]
+    out = ["## Agent actions", ""]
     if actions:
         out += ["Attributed deletes and permission changes:", "",
                 "| Agent | Session | Action | Resource | Event time |",
@@ -416,23 +440,29 @@ def _md_actions(ctx: dict) -> list:
                        f"{x['resource'] or '—'} | {x['event_time']} |")
         out.append("")
     if denied:
-        out += ["Denied mutating attempts (not in coverage):", "",
+        out += ["Access-denied mutating attempts (not in coverage):", "",
                 "| Agent | Session | Attempted action | Resource | Error | Event time |",
                 "|---|---|---|---|---|---|"]
         for x in denied:
             out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
                        f"{x['resource'] or '—'} | {x['error_code']} | {x['event_time']} |")
         out.append("")
+        if denied_more:
+            out += [f"{denied_more} more access-denied attempt(s) not shown.", ""]
+    if other:
+        out += [f"Other failed mutating attempts (not shown): {other}.", ""]
     return out
 
 
 def _html_actions(ctx: dict) -> str:
     actions = ctx.get("agent_actions") or []
     denied = ctx.get("denied_attempts") or []
-    if not actions and not denied:
+    denied_more = int(ctx.get("denied_more") or 0)
+    other = int(ctx.get("other_failed_attempts") or 0)
+    if not actions and not denied and not denied_more and not other:
         return ""
     esc = _html.escape
-    parts = ["<h2>Agent actions in window</h2>"]
+    parts = ["<h2>Agent actions</h2>"]
     if actions:
         rows = "".join(
             f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
@@ -448,10 +478,14 @@ def _html_actions(ctx: dict) -> str:
             f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
             f"<td>{esc(str(x['error_code']))}</td><td>{esc(str(x['event_time']))}</td></tr>"
             for x in denied)
-        parts.append("<h3>Denied mutating attempts (not in coverage)</h3>"
+        parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>"
                      "<table><thead><tr><th>Agent</th><th>Session</th><th>Attempted action</th>"
                      "<th>Resource</th><th>Error</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")
+        if denied_more:
+            parts.append(f"<p>{denied_more} more access-denied attempt(s) not shown.</p>")
+    if other:
+        parts.append(f"<p>Other failed mutating attempts (not shown): {other}.</p>")
     return "\n".join(parts)
 
 
@@ -461,7 +495,7 @@ def _context_sentence(a: dict, cov: dict) -> str:
     human = max(0, int(total) - int(non_human))
     errors = int(cov.get("excluded_error_events", 0) or 0)
     return (f"Context: this headline excludes {human} human/IAM-user mutating management "
-            f"event(s) and {errors} error event(s).")
+            f"event(s) and {errors} error event(s) of any kind.")
 
 
 def render_md(ctx: dict) -> str:

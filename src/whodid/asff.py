@@ -32,15 +32,17 @@ def _product_arn(region: str, account: str) -> str:
     return f"arn:aws:securityhub:{region}:{account}:product/{account}/default"
 
 
-ATTRIBUTED_SEVERITY = {"delete": "HIGH", "permission": "MEDIUM"}
+SEVERITY_BY_CLASS = {"delete": "HIGH", "permission": "MEDIUM"}
 
 
 def build_findings(attribution: dict, events: list) -> list:
     """ASFF findings for unattributed mutations and attributed high-risk actions.
 
-    One INFORMATIONAL finding is emitted per unattributed non-human mutating
-    management event. Attributed delete actions are HIGH and attributed permission
-    changes are MEDIUM. ``attribution`` is the computed document for the same
+    One finding is emitted per unattributed non-human mutating management event
+    and per attributed delete/permission action. Severity comes from the mutation
+    class for every finding: delete HIGH, permission MEDIUM, other INFORMATIONAL.
+    Unattributed findings retain the not-attributable reason wording.
+    ``attribution`` is the computed document for the same
     events; the caller is responsible for redacting events on a redacted run
     (ASFF itself is refused with --redact).
     """
@@ -78,8 +80,8 @@ def build_findings(attribution: dict, events: list) -> list:
         # The Id is deliberately independent of the tool version: an upgrade must not
         # create duplicate Security Hub findings for the same event.
         key = f"{event_id}|{account}|{region}"
+        severity = SEVERITY_BY_CLASS.get(mutation_class, "INFORMATIONAL")
         if is_attributed:
-            severity = ATTRIBUTED_SEVERITY[mutation_class]
             label = "delete" if mutation_class == "delete" else "permission change"
             title = f"whodid: attributed agent {label}: {event_name}"
             description = (
@@ -90,7 +92,6 @@ def build_findings(attribution: dict, events: list) -> list:
                 + ". This is arithmetic over the supplied export, not an audit opinion."
             )
         else:
-            severity = "INFORMATIONAL"
             title = f"{TITLE}: {event_name}"
             description = (
                 f"whodid could not attribute this non-human mutating management event to "

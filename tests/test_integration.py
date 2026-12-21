@@ -544,11 +544,11 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertEqual(a["reason_counts"].get("shared_role"), 1)
             md = (out / "report.md").read_text(encoding="utf-8")
             html = (out / "report.html").read_text(encoding="utf-8")
-            self.assertIn("## Agent actions in window", md)
+            self.assertIn("## Agent actions", md)
             self.assertIn("Attributed deletes and permission changes", md)
-            self.assertIn("Denied mutating attempts (not in coverage)", md)
-            self.assertIn("<h2>Agent actions in window</h2>", html)
-            ac = md.split("## Agent actions in window", 1)[1].split("## ", 1)[0]
+            self.assertIn("Access-denied mutating attempts (not in coverage)", md)
+            self.assertIn("<h2>Agent actions</h2>", html)
+            ac = md.split("## Agent actions", 1)[1].split("## ", 1)[0]
             for text in ("agent-alpha", "ci-bot-claude", "PutBucketPolicy",
                          "DeleteBucket", "prod-backups", "AttachRolePolicy", "AccessDenied"):
                 self.assertIn(text, ac)
@@ -556,14 +556,19 @@ class V031CorrectnessTests(unittest.TestCase):
             findings = json.loads((out / "findings.asff.json").read_text(encoding="utf-8"))
             self.assertEqual(len(findings), 5)
             sev = [f["Severity"]["Label"] for f in findings]
-            self.assertEqual(sev.count("HIGH"), 1)
+            self.assertEqual(sev.count("HIGH"), 2)
             self.assertEqual(sev.count("MEDIUM"), 3)
-            self.assertEqual(sev.count("INFORMATIONAL"), 1)
-            high = next(f for f in findings if f["Severity"]["Label"] == "HIGH")
+            self.assertEqual(sev.count("INFORMATIONAL"), 0)
+            high = next(f for f in findings if f["Severity"]["Label"] == "HIGH"
+                        and f["ProductFields"].get("whodid_reason") == "attributed")
             self.assertIn("DeleteBucket", high["Title"])
             self.assertEqual(high["ProductFields"]["whodid_agent_role"], "ci-bot-claude")
             self.assertEqual(high["ProductFields"]["whodid_agent_session"], "AKIA")
             self.assertEqual(high["ProductFields"]["whodid_mutation_class"], "delete")
+            shared_high = next(f for f in findings if f["Severity"]["Label"] == "HIGH"
+                               and f["ProductFields"].get("whodid_reason") == "shared_role")
+            self.assertIn("not attributable", shared_high["Title"].lower())
+            self.assertIn("could not attribute", shared_high["Description"].lower())
             for f in findings:
                 self.assertNotEqual(f["ProductFields"].get("whodid_event_name"),
                                     "AttachRolePolicy")
@@ -607,6 +612,12 @@ class V031CorrectnessTests(unittest.TestCase):
             "ModifySnapshotAttribute": "permission",
             "AddPermission": "permission",
             "AddUserToGroup": "permission",
+            "PutBucketAcl": "permission",
+            "PutObjectAcl": "permission",
+            "PutResourcePolicy": "permission",
+            "CreateGrant": "permission",
+            "ModifyImageAttribute": "permission",
+            "ModifyDBSnapshotAttribute": "permission",
             "ScheduleKeyDeletion": "delete",
         }
         for name, expected in rows.items():
@@ -668,8 +679,90 @@ class V031CorrectnessTests(unittest.TestCase):
         html = reporter.render_html(ctx)
         self.assertEqual(md.count("No additional finding in this export"), 1)
         self.assertEqual(html.count("No additional finding in this export"), 1)
-        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s).", md)
-        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s).", html)
+        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s) of any kind.", md)
+        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s) of any kind.", html)
+
+
+
+    def test_bad_day_redaction_has_no_resource_or_role_leaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "red"
+            r = whodid("incident", str(self.BAD_TRAIL), "--agents", str(self.BAD_AGENTS),
+                       "--redact", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            html = (out / "report.html").read_text(encoding="utf-8")
+            for text in ("prod-backups", "prod-shared", "ci-bot-claude", "agent-alpha"):
+                self.assertNotIn(text, md)
+                self.assertNotIn(text, html)
+            self.assertIn("## Agent actions", md)
+            self.assertIn("Access-denied mutating attempts (not in coverage)", md)
+
+    def test_listed_iam_user_without_access_key_redacts(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ev = {"eventVersion": "1.09", "eventID": "u1",
+                  "eventTime": "2026-12-20T20:00:00Z", "eventSource": "s3.amazonaws.com",
+                  "eventName": "DeleteBucket", "awsRegion": "us-east-1",
+                  "recipientAccountId": "123456789012", "eventCategory": "Management",
+                  "readOnly": False, "requestParameters": {"bucketName": "prod-backups"},
+                  "userIdentity": {"type": "IAMUser", "userName": "ci-bot-claude",
+                                   "arn": "arn:aws:iam::123456789012:user/ci-bot-claude"}}
+            trail = root / "trail.json"
+            agents = root / "agents.yml"
+            trail.write_text(json.dumps({"Records": [ev]}), encoding="utf-8")
+            agents.write_text("roles:\n  - agent-alpha\n  - ci-bot-claude\n", encoding="utf-8")
+            out = root / "red"
+            r = whodid("analyze", str(trail), "--agents", str(agents),
+                       "--redact", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            for text in ("prod-backups", "ci-bot-claude"):
+                self.assertNotIn(text, md)
+
+    def test_denied_attempt_filter_human_nonaccess_and_cap(self):
+        events = []
+        for i in range(55):
+            events.append({"event_id": f"d{i:02d}", "event_name": "AttachRolePolicy",
+                           "event_source": "iam.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+                           "error_code": "AccessDenied", "is_mutating": False,
+                           "attempted_mutation_class": "permission",
+                           "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                                         "is_human": False}})
+        events += [
+            {"event_id": "h1", "event_name": "AttachRolePolicy", "event_source": "iam.amazonaws.com",
+             "event_time": "2026-12-20T20:00:00Z", "error_code": "AccessDenied", "is_mutating": False,
+             "attempted_mutation_class": "permission",
+             "principal": {"role_name": "human-user", "session_name": "s1", "is_human": True}},
+            {"event_id": "o1", "event_name": "PutBucketPolicy", "event_source": "s3.amazonaws.com",
+             "event_time": "2026-12-20T20:00:00Z", "error_code": "ThrottlingException",
+             "is_mutating": False, "attempted_mutation_class": "permission",
+             "principal": {"role_name": "agent-alpha", "session_name": "s1", "is_human": False}},
+            {"event_id": "s1", "event_name": "AttachRolePolicy", "event_source": "iam.amazonaws.com",
+             "event_time": "2026-12-20T20:00:00Z", "error_code": "Client.UnauthorizedOperation",
+             "is_mutating": False, "attempted_mutation_class": "permission",
+             "principal": {"role_name": "agent-alpha", "session_name": "s1", "is_human": False}},
+            {"event_id": "s2", "event_name": "AttachRolePolicy", "event_source": "iam.amazonaws.com",
+             "event_time": "2026-12-20T20:00:00Z", "error_code": "SomethingUnauthorizedException",
+             "is_mutating": False, "attempted_mutation_class": "permission",
+             "principal": {"role_name": "agent-alpha", "session_name": "s1", "is_human": False}},
+        ]
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 0, "non_human_mutating": 0,
+                    "total_mutating": 0, "candidate_role_count": 0, "reason_counts": {},
+                    "reasons_by_event": {}, "candidate_roles": [], "agent_roles": []}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 60}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual(len(ctx["denied_attempts"]), 50)
+        self.assertEqual(ctx["denied_more"], 7)
+        self.assertEqual(ctx["other_failed_attempts"], 1)
+        self.assertNotIn("human-user", [x["role"] for x in ctx["denied_attempts"]])
+        md = reporter.render_md(ctx)
+        self.assertIn("7 more access-denied attempt(s) not shown.", md)
+        self.assertIn("Other failed mutating attempts (not shown): 1.", md)
+        self.assertNotIn("ThrottlingException", md)
 
 
 if __name__ == "__main__":

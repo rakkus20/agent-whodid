@@ -12,9 +12,8 @@ Use this template in the GitHub Discussions "I ran it" thread (Discussion #6):
   own-export report.
 - **`[Tier B own-export]`** — a self-declared label for a run on a CloudTrail
   export from your own account. The label is not verified by the project; the
-  receipt input SHA-256 identifies the file supplied at run time, changes if the
-  export is refreshed or replaced, and does not change merely because the file
-  is moved.
+  receipt input SHA-256 identifies the file supplied at run time and changes if the
+  export is refreshed, replaced, moved or renamed.
 
 ## Template
 
@@ -49,9 +48,9 @@ credentials or customer data are included: yes
   `receipt.json` -> `build_id`.
 
 **Unredacted receipt warning:** an unredacted `receipt.json` can expose your AWS
-account ID through its input file paths (for example, a path containing the
-account ID). Review or redact paths before sharing; if in doubt, share only the
-SHA-256 values.
+account ID through file names in its input manifest, and real role names through
+scope fields (`exclude_roles`, `excluded_by_role`). Review or redact before
+sharing; if in doubt, share only the SHA-256 values.
 
 Do not include raw exports, account IDs, ARNs, session names, object keys,
 credentials or customer data in a public post. `bundle.json` contains counts,
