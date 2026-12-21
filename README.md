@@ -179,9 +179,10 @@ first four characters. The file is never refused for containing them.
 - **Coverage is arithmetic over the records supplied.** It is not a safety, security or compliance claim.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
-- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
+- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. A listed IAM user's access keys count as that agent even if another person uses them. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
 - **Non-human actions need `--agents`.** Without a role list, candidate mode shows a one-line delete/permission count and a denied-attempt count, with no per-agent rows.
 - **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
+- **ASFF re-imports:** findings set `CreatedAt` and `UpdatedAt` to the event time; Security Hub may ignore a changed title or severity when an existing finding `Id` is re-imported unless `UpdatedAt` is newer. Verify before relying on re-import.
 - **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text.
 - **Risk table is curated, not complete.** The explicit IAM/permission/protection table covers common high-risk calls; other mutating names fall through to the prefix rules and their default class.
 

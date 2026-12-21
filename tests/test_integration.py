@@ -553,6 +553,8 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertIn("non-human IAM, permission and protection changes", md)
             self.assertIn("may be benign", md)
             self.assertNotIn("highest-blast-radius", md)
+            self.assertIn("1 destructive action could not be attributed to one named agent", md)
+            self.assertNotIn("1 destructive actions", md)
             self.assertIn("<h2>Non-human actions</h2>", html)
             ac = md.split("## Non-human actions", 1)[1].split("## ", 1)[0]
             for text in ("agent-alpha", "ci-bot-claude", "PutBucketPolicy",
@@ -612,6 +614,33 @@ class V031CorrectnessTests(unittest.TestCase):
         self.assertEqual(cand["mode"], "candidate")
         self.assertIsNone(cand["coverage"])
         self.assertFalse(cand["named_coverage_available"])
+
+        def iam_event(eid, key, when, name, read_only=False):
+            return {"eventVersion": "1.09", "eventID": eid, "eventTime": when,
+                    "eventSource": "s3.amazonaws.com", "eventName": name,
+                    "awsRegion": "us-east-1", "recipientAccountId": "123456789012",
+                    "eventCategory": "Management", "readOnly": read_only,
+                    "requestParameters": {"bucketName": "prod-backups"},
+                    "userIdentity": {"type": "IAMUser", "userName": "ci-bot-claude",
+                                     "arn": "arn:aws:iam::123456789012:user/ci-bot-claude",
+                                     "accessKeyId": key}}
+        both = parser.normalise([
+            iam_event("k1", "AKIAEXAMPLEKEY12345", "2026-12-20T20:00:00Z", "DeleteBucket"),
+            iam_event("k2", "ASIAEXAMPLEKEY12345", "2026-12-20T20:00:30Z", "DeleteBucket"),
+        ], {}, {}, ["ci-bot-claude"])
+        self.assertEqual({e["principal"]["session_name"] for e in both["events"]},
+                         {"AKIA", "ASIA"})
+        both_attr = attr.compute(both["events"], ["ci-bot-claude"])
+        self.assertEqual(both_attr["reason_counts"]["shared_session"], 2)
+        self.assertEqual(both_attr["coverage"], "0.0000")
+        read_only = parser.normalise([
+            iam_event("r1", "AKIAEXAMPLEKEY12345", "2026-12-20T20:00:00Z",
+                      "ListBuckets", read_only=True),
+        ], {}, {}, ["ci-bot-claude"])
+        self.assertFalse(read_only["events"][0]["principal"]["is_human"])
+        read_attr = attr.compute(read_only["events"], ["ci-bot-claude"])
+        self.assertEqual(read_attr["non_human_mutating"], 0)
+        self.assertIsNone(read_attr["coverage"])
 
     def test_high_risk_classification_oracle_per_row(self):
         rows = {
@@ -989,23 +1018,32 @@ class V031CorrectnessTests(unittest.TestCase):
               "event_class": "data", "resource": "data-bucket",
               "principal": {"role_name": "agent-alpha", "session_name": "s1",
                             "is_human": False, "is_service": False}}
+        ev_acl = {"event_id": "data2", "event_name": "PutObjectAcl",
+                  "event_source": "s3.amazonaws.com", "event_time": "2026-12-20T20:00:01Z",
+                  "mutation_class": "permission", "is_mutating": True, "error_code": None,
+                  "event_class": "data", "resource": "data-bucket",
+                  "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                                "is_human": False, "is_service": False}}
         attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
-                    "attributed_to_named_agent": 1, "non_human_mutating": 1,
-                    "total_mutating": 1, "candidate_role_count": 0,
-                    "reason_counts": {"attributed": 1},
-                    "reasons_by_event": {"data1": "attributed"},
+                    "attributed_to_named_agent": 2, "non_human_mutating": 2,
+                    "total_mutating": 2, "candidate_role_count": 0,
+                    "reason_counts": {"attributed": 2},
+                    "reasons_by_event": {"data1": "attributed", "data2": "attributed"},
                     "candidate_roles": [], "agent_roles": ["agent-alpha"]}
         cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
                "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
                "excluded_error_events": 0}
-        ctx = reporter.build(attr_doc, cov, [ev])
+        ctx = reporter.build(attr_doc, cov, [ev, ev_acl])
         self.assertEqual(ctx["agent_actions"], [])
         self.assertEqual(ctx["agent_actions_more"], 0)
+        self.assertEqual(ctx["destructive_unattributed"], 0)
+        self.assertEqual(ctx["permission_changes"], 0)
+        self.assertEqual(ctx["by_role"], [])
         candidate = dict(attr_doc, mode="candidate", named_coverage_available=False,
                          coverage=None, agent_roles=[], attributed_to_named_agent=0)
-        cctx = reporter.build(candidate, cov, [ev])
+        cctx = reporter.build(candidate, cov, [ev, ev_acl])
         self.assertEqual(cctx["agent_actions_candidate_count"], 0)
-        self.assertEqual(asff.build_findings(candidate, [ev]), [])
+        self.assertEqual(asff.build_findings(candidate, [ev, ev_acl]), [])
 
     def test_priority_sort_keeps_listed_agent_action_under_cap(self):
         events = []
@@ -1040,6 +1078,48 @@ class V031CorrectnessTests(unittest.TestCase):
         self.assertEqual(ctx["agent_actions_more"], 6)
         self.assertTrue(any(x["role"] == "agent-alpha" and x["event_name"] == "PutBucketPolicy"
                             for x in ctx["agent_actions"]))
+
+
+
+    def test_hidden_action_counts_use_hidden_rows_not_shown(self):
+        events = []
+        for i in range(50):
+            events.append({"event_id": f"l{i:02d}", "event_name": "DeleteBucket",
+                           "event_source": "s3.amazonaws.com",
+                           "event_time": "2026-12-20T20:00:00Z",
+                           "mutation_class": "delete", "is_mutating": True,
+                           "error_code": None, "event_class": "management",
+                           "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                                         "is_human": False, "is_service": False}})
+        for i in range(5):
+            events.append({"event_id": f"u{i:02d}", "event_name": "DeleteBucket",
+                           "event_source": "s3.amazonaws.com",
+                           "event_time": "2026-12-20T20:00:00Z",
+                           "mutation_class": "delete", "is_mutating": True,
+                           "error_code": None, "event_class": "management",
+                           "principal": {"role_name": "zz-unlisted", "session_name": "s1",
+                                         "is_human": False, "is_service": False}})
+        reasons = {f"l{i:02d}": "attributed" for i in range(50)}
+        reasons.update({f"u{i:02d}": "shared_role" for i in range(5)})
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 50, "non_human_mutating": 55,
+                    "total_mutating": 55, "candidate_role_count": 0,
+                    "reason_counts": {"attributed": 50, "shared_role": 5},
+                    "reasons_by_event": reasons, "candidate_roles": [],
+                    "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 0}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual(len(ctx["agent_actions"]), 50)
+        self.assertEqual(ctx["agent_actions_more"], 5)
+        self.assertEqual(ctx["agent_actions_hidden"][("shared_role", "delete")], 5)
+        md = reporter.render_md(ctx)
+        html = reporter.render_html(ctx)
+        self.assertIn("5 more action(s) not shown.", md)
+        self.assertIn("5 more action(s) not shown.", html)
+        self.assertNotIn("5 more attributed action(s) not shown.", md)
+        self.assertNotIn("5 more attributed action(s) not shown.", html)
 
 
 if __name__ == "__main__":

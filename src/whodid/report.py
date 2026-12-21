@@ -29,6 +29,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
     destructive = []
     perms = []
     for e in events:
+        if e.get("event_class", "management") != "management":
+            continue
         if not e["is_mutating"] or e["error_code"]:
             continue
         p = e["principal"]
@@ -87,7 +89,9 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
                                  for e in destructive})
         role_list = ", ".join(roles_involved[:5])
         findings.append({
-            "title": f"{len(destructive)} destructive actions ran under roles not listed in agents.yml",
+            "title": (f"{len(destructive)} destructive action"
+                      + ("" if len(destructive) == 1 else "s")
+                      + " could not be attributed to one named agent"),
             "detail": ("Delete/Terminate calls came through sessions that role/session attribution "
                        "cannot tie to one named agent. Roles involved: "
                        + role_list + ". If those roles include your own test kit, the finding is "
@@ -165,7 +169,11 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
     agent_actions.sort(key=lambda x: (0 if x["role"] in listed_roles else 1,
                                      0 if x.get("mutation_class") == "delete" else 1,
                                      x["role"], x["session"], x["event_time"], x["event_name"]))
-    agent_actions_more = max(0, len(agent_actions) - 50)
+    hidden_actions = agent_actions[50:]
+    agent_actions_hidden = Counter((x.get("reason") or "unknown",
+                                    x.get("mutation_class") or "unknown")
+                                   for x in hidden_actions)
+    agent_actions_more = len(hidden_actions)
     agent_actions = agent_actions[:50]
     denied_attempts.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
     denied_more = max(0, len(denied_attempts) - 50)
@@ -180,6 +188,7 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "permission_changes": len(perms),
         "agent_actions": agent_actions,
         "agent_actions_more": agent_actions_more,
+        "agent_actions_hidden": agent_actions_hidden,
         "agent_actions_candidate_count": agent_actions_candidate_count,
         "in_scope_error_events": sum(1 for e in events if e.get("error_code")),
         "denied_attempts": denied_attempts,
@@ -454,8 +463,13 @@ def _role_header(ctx: dict, rows: list) -> str:
     return "Agent" if rows and all(x.get("role") in listed for x in rows) else "Principal"
 
 
-def _action_more_phrase(ctx: dict, actions: list, more: int) -> str:
-    all_attributed = bool(actions) and all(x.get("reason") == "attributed" for x in actions)
+def _action_more_phrase(ctx: dict) -> str:
+    more = int(ctx.get("agent_actions_more") or 0)
+    hidden = ctx.get("agent_actions_hidden") or {}
+    hidden_count = sum(hidden.values()) if isinstance(hidden, dict) else 0
+    attributed = sum(n for (reason, _cls), n in hidden.items()
+                     if reason == "attributed") if isinstance(hidden, dict) else 0
+    all_attributed = hidden_count == more and more > 0 and attributed == more
     label = "attributed action(s)" if all_attributed else "action(s)"
     return f"{more} more {label} not shown."
 
@@ -484,7 +498,7 @@ def _md_actions(ctx: dict) -> list:
                        f"{x['resource'] or '—'} | {x['reason']} | {x['event_time']} |")
         out.append("")
         if actions_more:
-            out += [_action_more_phrase(ctx, actions, actions_more), ""]
+            out += [_action_more_phrase(ctx), ""]
     if candidate_actions:
         out += [f"{candidate_actions} delete/permission event(s) in candidate mode (not listed).", ""]
     if denied or denied_more or denied_unlisted or denied_candidate:
@@ -537,7 +551,7 @@ def _html_actions(ctx: dict) -> str:
                      "<th>Resource</th><th>Attribution</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")
         if actions_more:
-            parts.append(f"<p>{esc(_action_more_phrase(ctx, actions, actions_more))}</p>")
+            parts.append(f"<p>{esc(_action_more_phrase(ctx))}</p>")
     if candidate_actions:
         parts.append(f"<p>{candidate_actions} delete/permission event(s) in candidate mode (not listed).</p>")
     if denied or denied_more or denied_unlisted or denied_candidate:

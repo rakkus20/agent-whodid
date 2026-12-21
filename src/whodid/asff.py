@@ -82,6 +82,8 @@ def build_findings(attribution: dict, events: list) -> list:
         # create duplicate Security Hub findings for the same event.
         key = f"{event_id}|{account}|{region}"
         severity = SEVERITY_BY_CLASS.get(mutation_class, "INFORMATIONAL")
+        hedge = (" Some permission or protection changes (for example enabling versioning) "
+                 "may be benign." if mutation_class != "delete" else "")
         if is_attributed:
             label = "delete" if mutation_class == "delete" else "permission or protection change"
             title = f"whodid: attributed agent {label}: {event_name}"
@@ -90,14 +92,14 @@ def build_findings(attribution: dict, events: list) -> list:
                 f"{role}" + (f" (session {session})" if session else "")
                 + f". Event: {source} {event_name}"
                 + (f"; resource: {resource_id}" if e.get("resource") else "")
-                + ". This is arithmetic over the supplied export, not an audit opinion."
+                + "." + hedge + " This is arithmetic over the supplied export, not an audit opinion."
             )
         else:
             title = f"{TITLE}: {event_name}"
             description = (
                 f"whodid could not attribute this non-human mutating management event to "
                 f"one named agent (reason: {reason}). Event: {source} {event_name}; "
-                f"principal role: {role}. This is arithmetic over the supplied export, "
+                f"principal role: {role}." + hedge + " This is arithmetic over the supplied export, "
                 f"not an audit opinion."
             )
         product_fields = {
