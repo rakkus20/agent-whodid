@@ -265,7 +265,6 @@ def apply_scope(events: list, scope: dict | None = None) -> tuple:
     by_event: dict = {}
     excluded_ids = []
     destructive_or_permission = 0
-    non_human_total = 0
 
     def bump(bucket, key, nhm):
         cell = bucket.setdefault(key, {"records": 0, "non_human_mutating_removed": 0})
@@ -282,10 +281,7 @@ def apply_scope(events: list, scope: dict | None = None) -> tuple:
             kept.append(e)
             continue
         excluded_ids.append(e.get("event_id"))
-        non_human_total += 1
-        if nhm:
-            pass
-        if e.get("mutation_class") in ("delete", "permission"):
+        if nhm and e.get("mutation_class") in ("delete", "permission"):
             destructive_or_permission += 1
         # A role exclusion wins: the event is attributed to the role bucket only.
         if hit_role:

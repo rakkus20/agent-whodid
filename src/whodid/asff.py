@@ -32,11 +32,17 @@ def _product_arn(region: str, account: str) -> str:
     return f"arn:aws:securityhub:{region}:{account}:product/{account}/default"
 
 
-def build_findings(attribution: dict, events: list) -> list:
-    """One ASFF finding per unattributed non-human mutating management event.
+ATTRIBUTED_SEVERITY = {"delete": "HIGH", "permission": "MEDIUM"}
 
-    ``attribution`` is the computed attribution document for the same events.
-    The caller is responsible for redacting the events when the run is redacted.
+
+def build_findings(attribution: dict, events: list) -> list:
+    """ASFF findings for unattributed mutations and attributed high-risk actions.
+
+    One INFORMATIONAL finding is emitted per unattributed non-human mutating
+    management event. Attributed delete actions are HIGH and attributed permission
+    changes are MEDIUM. ``attribution`` is the computed document for the same
+    events; the caller is responsible for redacting events on a redacted run
+    (ASFF itself is refused with --redact).
     """
     reasons = attribution.get("reasons_by_event") or {}
     default_account = next((str(e.get("account_id")) for e in events
@@ -50,7 +56,11 @@ def build_findings(attribution: dict, events: list) -> list:
         if e.get("event_class") != "management":
             continue
         reason = reasons.get(e.get("event_id"))
-        if reason is None or reason == "attributed":
+        if reason is None:
+            continue
+        is_attributed = reason == "attributed"
+        mutation_class = str(e.get("mutation_class") or "")
+        if is_attributed and mutation_class not in ("delete", "permission"):
             continue
         account = str(e.get("account_id") or default_account)
         region = str(e.get("aws_region") or default_region)
@@ -60,6 +70,7 @@ def build_findings(attribution: dict, events: list) -> list:
                              "eventTime in the export")
         p = e.get("principal") or {}
         role = str(p.get("role_name") or p.get("type") or "unknown")
+        session = str(p.get("session_name") or "")
         event_name = str(e.get("event_name") or "")
         source = str(e.get("event_source") or "")
         event_id = str(e.get("event_id") or f"{source}:{event_name}:{created}:{len(findings)}")
@@ -67,6 +78,38 @@ def build_findings(attribution: dict, events: list) -> list:
         # The Id is deliberately independent of the tool version: an upgrade must not
         # create duplicate Security Hub findings for the same event.
         key = f"{event_id}|{account}|{region}"
+        if is_attributed:
+            severity = ATTRIBUTED_SEVERITY[mutation_class]
+            label = "delete" if mutation_class == "delete" else "permission change"
+            title = f"whodid: attributed agent {label}: {event_name}"
+            description = (
+                f"whodid attributed this {mutation_class} action to named agent role "
+                f"{role}" + (f" (session {session})" if session else "")
+                + f". Event: {source} {event_name}"
+                + (f"; resource: {resource_id}" if e.get("resource") else "")
+                + ". This is arithmetic over the supplied export, not an audit opinion."
+            )
+        else:
+            severity = "INFORMATIONAL"
+            title = f"{TITLE}: {event_name}"
+            description = (
+                f"whodid could not attribute this non-human mutating management event to "
+                f"one named agent (reason: {reason}). Event: {source} {event_name}; "
+                f"principal role: {role}. This is arithmetic over the supplied export, "
+                f"not an audit opinion."
+            )
+        product_fields = {
+            "whodid_version": __version__,
+            "whodid_reason": str(reason),
+            "whodid_event_source": source,
+            "whodid_event_name": event_name,
+        }
+        if is_attributed:
+            product_fields.update({
+                "whodid_mutation_class": mutation_class,
+                "whodid_agent_role": role,
+                "whodid_agent_session": session or "none",
+            })
         findings.append({
             "SchemaVersion": SCHEMA_VERSION,
             "Id": "whodid/" + hashlib.sha256(key.encode("utf-8")).hexdigest(),
@@ -76,20 +119,10 @@ def build_findings(attribution: dict, events: list) -> list:
             "Types": ["Unusual Behaviors"],
             "CreatedAt": created,
             "UpdatedAt": created,
-            "Title": f"{TITLE}: {event_name}",
-            "Description": (
-                f"whodid could not attribute this non-human mutating management event to "
-                f"one named agent (reason: {reason}). Event: {source} {event_name}; "
-                f"principal role: {role}. This is arithmetic over the supplied export, "
-                f"not an audit opinion."
-            ),
-            "Severity": {"Label": "INFORMATIONAL"},
+            "Title": title,
+            "Description": description,
+            "Severity": {"Label": severity},
             "Resources": [{"Type": "Other", "Id": resource_id, "Region": region}],
-            "ProductFields": {
-                "whodid_version": __version__,
-                "whodid_reason": str(reason),
-                "whodid_event_source": source,
-                "whodid_event_name": event_name,
-            },
+            "ProductFields": product_fields,
         })
     return findings

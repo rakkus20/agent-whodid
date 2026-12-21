@@ -27,6 +27,13 @@ VALUE_PATTERNS = (
 )
 
 ACCESS_KEY_RE = re.compile(r"^(ASIA|AKIA|AIDA|AROA)")
+# Identity fields are preserved during the value scan: a 40-char session name or
+# principal id must not be mistaken for a secret value and destroy the session.
+IDENTITY_VALUE_KEYS = {
+    "arn", "principalid", "username", "accesskeyid", "accountid",
+    "recipientaccountid", "invokedby", "sourceidentity",
+}
+
 
 KEEP_REQUEST_PARAMS = {"bucketName"}
 
@@ -79,13 +86,16 @@ def _redact(obj, counter: dict):
                     counter["secret_fields"] += 1
                 out[k] = "[REDACTED]"
             elif isinstance(v, str):
-                hit = scan_value(v)
-                if hit:
-                    counter["secret_values"] += 1
-                    counter[f"secret_values_{hit}"] += 1
-                    out[k] = "[REDACTED]"
-                else:
+                if _norm_key(k) in IDENTITY_VALUE_KEYS:
                     out[k] = v
+                else:
+                    hit = scan_value(v)
+                    if hit:
+                        counter["secret_values"] += 1
+                        counter[f"secret_values_{hit}"] += 1
+                        out[k] = "[REDACTED]"
+                    else:
+                        out[k] = v
             else:
                 out[k] = _redact(v, counter)
         return out
@@ -102,8 +112,20 @@ def redact_access_key(key: str) -> str:
 
 # --- classification --------------------------------------------------------
 
-def classify_mutation(ev: dict) -> str | None:
-    if ev.get("errorCode"):
+# Explicit high-risk overrides; checked before the generic prefix rules.
+EXPLICIT_MUTATION_CLASSES = {
+    "PutBucketPolicy": "permission",
+    "PutKeyPolicy": "permission",
+    "PutBucketPublicAccessBlock": "permission",
+    "ModifySnapshotAttribute": "permission",
+    "AddPermission": "permission",
+    "AddUserToGroup": "permission",
+    "ScheduleKeyDeletion": "delete",
+}
+
+
+def _classify_event(ev: dict, *, attempt: bool = False) -> str | None:
+    if ev.get("errorCode") and not attempt:
         return None
     name = ev.get("eventName", "")
     if name in AUTH_ONLY:
@@ -112,6 +134,8 @@ def classify_mutation(ev: dict) -> str | None:
     ro = ev.get("readOnly")
     if ro is True:
         return None
+    if name in EXPLICIT_MUTATION_CLASSES:
+        return EXPLICIT_MUTATION_CLASSES[name]
     if ro is None and not name.startswith(MUTATING_PREFIXES):
         return None
     source = str(ev.get("eventSource", ""))
@@ -130,12 +154,23 @@ def classify_mutation(ev: dict) -> str | None:
     return ev.get("mutationClass") or "update"
 
 
-def principal_of(ev: dict) -> dict:
+def classify_mutation(ev: dict) -> str | None:
+    return _classify_event(ev)
+
+
+def classify_attempt(ev: dict) -> str | None:
+    # Classify the attempted action of an error event, for reporting only.
+    return _classify_event(ev, attempt=True) if ev.get("errorCode") else None
+
+
+def principal_of(ev: dict, agent_roles=None) -> dict:
     ui = ev.get("userIdentity") or {}
     ptype = ui.get("type", "unknown")
     arn = ui.get("arn", "") or ""
     issuer = (ui.get("sessionContext") or {}).get("sessionIssuer") or {}
     role_name, session_name = "", ""
+    listed = set(agent_roles or [])
+    listed_iam_agent = False
     if ptype == "AssumedRole":
         role_name = issuer.get("userName") or ""
         tail = arn.split("assumed-role/", 1)[1] if "assumed-role/" in arn else ""
@@ -145,6 +180,12 @@ def principal_of(ev: dict) -> dict:
         session_name = parts[1] if len(parts) > 1 else ""
     elif ptype == "IAMUser":
         role_name = ui.get("userName", "") or ""
+        if role_name in listed:
+            # A listed IAM user is an agent role. Use a non-secret effective session
+            # from the access-key prefix; an absent key becomes "none".
+            listed_iam_agent = True
+            key = str(ui.get("accessKeyId") or "")
+            session_name = key[:4] if len(key) >= 4 else (key or "none")
     elif ptype == "AWSService":
         role_name = ui.get("invokedBy", "") or ""
 
@@ -152,9 +193,10 @@ def principal_of(ev: dict) -> dict:
     HUMAN_TYPES = {"IAMUser", "Root", "FederatedUser", "IdentityCenterUser",
                    "WebIdentityUser", "SAMLUser", "AWSIdentityCenterUser"}
     issuer_type = str(issuer.get("type", "")).lower()
-    is_human = (ptype in HUMAN_TYPES
-                or (ptype == "AssumedRole" and role_name.startswith("AWSReservedSSO_"))
-                or issuer_type in {"federated", "saml", "webidentity"})
+    is_human = ((ptype in HUMAN_TYPES
+                 or (ptype == "AssumedRole" and role_name.startswith("AWSReservedSSO_"))
+                 or issuer_type in {"federated", "saml", "webidentity"})
+                and not listed_iam_agent)
     KNOWN_TYPES = {"AssumedRole", "IAMUser", "Root", "FederatedUser", "IdentityCenterUser",
                    "WebIdentityUser", "SAMLUser", "AWSIdentityCenterUser", "AWSService", "Unknown"}
     is_unknown = ptype not in KNOWN_TYPES
@@ -350,7 +392,8 @@ def load_source(path, allow_empty: bool = False) -> tuple:
 
 # --- normalise -------------------------------------------------------------
 
-def normalise(records: list, meta: dict | None = None, manifest: dict | None = None) -> dict:
+def normalise(records: list, meta: dict | None = None, manifest: dict | None = None,
+               agent_roles=None) -> dict:
     counter = {"secret_fields": 0, "secret_values": 0, "secret_values_access_key": 0,
                "secret_values_pem": 0, "secret_values_jwt": 0, "secret_values_aws_secret": 0}
     events, errors, reads, data_events = [], 0, 0, 0
@@ -390,10 +433,11 @@ def normalise(records: list, meta: dict | None = None, manifest: dict | None = N
             "event_name": name,
             "aws_region": clean.get("awsRegion", ""),
             "account_id": clean.get("recipientAccountId", ""),
-            "principal": principal_of(clean),
+            "principal": principal_of(clean, agent_roles),
             "resource": rp.get("bucketName", ""),
             "is_mutating": mclass is not None,
             "mutation_class": mclass,
+            "attempted_mutation_class": classify_attempt(clean),
             "error_code": clean.get("errorCode"),
             "event_class": "data" if is_data else "management",
             "request_parameters": rp,

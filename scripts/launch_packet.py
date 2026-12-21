@@ -39,6 +39,8 @@ INCLUDE = [
     "tests/oracle/cases.json",
     "tests/test_adversarial.py",
     "tests/fixtures/lookup_events_t1_second.json",
+    "tests/fixtures/bad_day/cloudtrail.json",
+    "tests/fixtures/bad_day/agents.yml",
     "tests/test_scope.py",
     "tests/test_release.py",
     "src/whodid/scan.py",

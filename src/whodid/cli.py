@@ -20,7 +20,7 @@ from . import scan as scanner
 from . import report as reporter
 from . import asff
 
-TOOL = f"whodid/{__version__}"
+TOOL = f"whodid/{BUILD_ID}"
 NOT_PROVEN = [
     "authority_not_observed",
     "artifact_not_observed",
@@ -150,8 +150,8 @@ def _resolve_window(records, window):
 
 def _emit_hint() -> None:
     print('whodid: ran this on your own export? Share a redacted result in the "I ran it" '
-          'thread on GitHub Discussions (general page): '
-          'https://github.com/rakkus20/agent-whodid/discussions',
+          'thread on GitHub Discussions: '
+          'https://github.com/rakkus20/agent-whodid/discussions/6',
           file=sys.stderr)
 
 
@@ -176,12 +176,12 @@ def _analyse(source, out_dir, agents_path=None, scope=None, redact=False,
         raise SystemExit("cannot combine --redact with --format asff: Security Hub ASFF requires "
                          "the AWS account ID in AwsAccountId and ProductArn; run --format asff "
                          "without --redact, or use --redact without ASFF")
+    roles = attr.load_agents(agents_path)
     records, meta, manifest = parser.load_source(source, allow_empty=window is not None)
     window_spec = None
     if window is not None:
         records, window_spec = _resolve_window(records, window)
-    parsed = parser.normalise(records, meta, manifest)
-    roles = attr.load_agents(agents_path)
+    parsed = parser.normalise(records, meta, manifest, roles)
     if asff_format and not roles:
         raise SystemExit("--format asff requires --agents (named mode); candidate mode cannot "
                          "emit ASFF findings")
@@ -522,7 +522,7 @@ def _alias_map(attribution: dict, events=None) -> dict:
     names |= set(attribution.get("unused_agent_roles") or [])
     for e in (events or []):
         p = e.get("principal") or {}
-        for key in ("role_name", "user_name", "invoked_by"):
+        for key in ("role_name", "session_name", "user_name", "invoked_by"):
             if p.get(key):
                 names.add(p[key])
     names.discard("")

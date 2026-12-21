@@ -25,6 +25,9 @@ PY = sys.executable
 sys.path.insert(0, str(SRC))
 
 import whodid  # noqa: E402
+from whodid import attribution as attr  # noqa: E402
+from whodid import parse as parser  # noqa: E402
+from whodid import report as reporter  # noqa: E402
 
 # Patterns that must never appear in a shareable bundle.
 RAW_PATTERNS = {
@@ -214,7 +217,7 @@ class PackagingTests(unittest.TestCase):
             if script.exists():
                 ver = run([str(script), "--version"])
                 self.assertEqual(ver.returncode, 0, ver.stderr)
-                self.assertIn(f"whodid/{whodid.__version__}", ver.stdout)
+                self.assertIn(f"whodid/{whodid.BUILD_ID}", ver.stdout)
 
 
 
@@ -338,10 +341,11 @@ class WindowAndAsffTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             findings = json.loads((out / "findings.asff.json").read_text(encoding="utf-8"))
             self.assertIsInstance(findings, list)
-            self.assertEqual(len(findings), 1)
+            self.assertEqual(len(findings), 2)
             required = ("SchemaVersion", "Id", "ProductArn", "GeneratorId", "AwsAccountId",
                         "Types", "CreatedAt", "UpdatedAt", "Title", "Description",
                         "Severity", "Resources")
+            by_severity = {}
             for finding in findings:
                 for key in required:
                     self.assertIn(key, finding)
@@ -351,24 +355,30 @@ class WindowAndAsffTests(unittest.TestCase):
                                  r"^arn:aws:securityhub:us-east-1:123456789012:product/123456789012/default$")
                 self.assertIsInstance(finding["Types"], list)
                 self.assertTrue(finding["Types"])
-                self.assertEqual(finding["Severity"]["Label"], "INFORMATIONAL")
+                self.assertIn(finding["Severity"]["Label"], ("INFORMATIONAL", "HIGH"))
                 self.assertIsInstance(finding["Resources"], list)
                 self.assertTrue(finding["Resources"])
                 for res in finding["Resources"]:
                     self.assertIn("Type", res)
                     self.assertIn("Id", res)
-                self.assertEqual(finding["ProductFields"]["whodid_reason"], "shared_role")
-                self.assertEqual(finding["ProductFields"]["whodid_event_source"],
-                                 "s3.amazonaws.com")
-                # The finding Id is independent of the generator/version.
-                self.assertEqual(finding["Id"],
-                                 "whodid/" + hashlib.sha256(
-                                     b"e-anchor-u|123456789012|us-east-1").hexdigest())
+                by_severity[finding["Severity"]["Label"]] = finding
+            info = by_severity["INFORMATIONAL"]
+            high = by_severity["HIGH"]
+            self.assertEqual(info["ProductFields"]["whodid_reason"], "shared_role")
+            self.assertEqual(info["ProductFields"]["whodid_event_source"], "s3.amazonaws.com")
+            # The finding Id is independent of the generator/version.
+            self.assertEqual(info["Id"],
+                             "whodid/" + hashlib.sha256(
+                                 b"e-anchor-u|123456789012|us-east-1").hexdigest())
+            self.assertEqual(high["ProductFields"]["whodid_reason"], "attributed")
+            self.assertEqual(high["ProductFields"]["whodid_mutation_class"], "delete")
+            self.assertEqual(high["ProductFields"]["whodid_agent_role"], "synth-beta")
+            self.assertIn("DeleteTable", high["Title"])
             receipt = json.loads((out / "receipt.json").read_text(encoding="utf-8"))
             self.assertRegex(receipt["asff_sha256"], r"^[0-9a-f]{64}$")
             md = (out / "report.md").read_text(encoding="utf-8")
             self.assertIn("## Security Hub ASFF", md)
-            self.assertIn("**1** ASFF finding", md)
+            self.assertIn("**2** ASFF findings", md)
             self.assertEqual(whodid("verify", str(out)).returncode, 0)
             # A modified ASFF file fails verification.
             (out / "findings.asff.json").write_text("[]\n", encoding="utf-8")
@@ -510,6 +520,156 @@ class WindowAndAsffTests(unittest.TestCase):
             self.assertNotEqual(cand_asff.returncode, 0)
             self.assertIn("requires --agents", cand_asff.stdout + cand_asff.stderr)
 
+
+
+
+
+class V031CorrectnessTests(unittest.TestCase):
+    """v0.3.1 correctness: IAM-user agents, actions, denials and redaction."""
+
+    BAD = REPO / "tests" / "fixtures" / "bad_day"
+    BAD_TRAIL = BAD / "cloudtrail.json"
+    BAD_AGENTS = BAD / "agents.yml"
+
+    def test_bad_day_report_actions_denied_and_asff(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "incident"
+            r = whodid("incident", str(self.BAD_TRAIL), "--agents", str(self.BAD_AGENTS),
+                       "--since", "2h", "--format", "asff", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            a = json.loads((out / "attribution.json").read_text(encoding="utf-8"))
+            self.assertEqual(a["non_human_mutating"], 5)
+            self.assertEqual(a["attributed_to_named_agent"], 4)
+            self.assertEqual(a["coverage"], "0.8000")
+            self.assertEqual(a["reason_counts"].get("shared_role"), 1)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            html = (out / "report.html").read_text(encoding="utf-8")
+            self.assertIn("## Agent actions in window", md)
+            self.assertIn("Attributed deletes and permission changes", md)
+            self.assertIn("Denied mutating attempts (not in coverage)", md)
+            self.assertIn("<h2>Agent actions in window</h2>", html)
+            ac = md.split("## Agent actions in window", 1)[1].split("## ", 1)[0]
+            for text in ("agent-alpha", "ci-bot-claude", "PutBucketPolicy",
+                         "DeleteBucket", "prod-backups", "AttachRolePolicy", "AccessDenied"):
+                self.assertIn(text, ac)
+            self.assertIn("AKIA", ac)  # effective session from access-key prefix
+            findings = json.loads((out / "findings.asff.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(findings), 5)
+            sev = [f["Severity"]["Label"] for f in findings]
+            self.assertEqual(sev.count("HIGH"), 1)
+            self.assertEqual(sev.count("MEDIUM"), 3)
+            self.assertEqual(sev.count("INFORMATIONAL"), 1)
+            high = next(f for f in findings if f["Severity"]["Label"] == "HIGH")
+            self.assertIn("DeleteBucket", high["Title"])
+            self.assertEqual(high["ProductFields"]["whodid_agent_role"], "ci-bot-claude")
+            self.assertEqual(high["ProductFields"]["whodid_agent_session"], "AKIA")
+            self.assertEqual(high["ProductFields"]["whodid_mutation_class"], "delete")
+            for f in findings:
+                self.assertNotEqual(f["ProductFields"].get("whodid_event_name"),
+                                    "AttachRolePolicy")
+            self.assertEqual(whodid("verify", str(out)).returncode, 0)
+
+    def test_iam_user_agent_is_attribute_and_unlisted_stays_human(self):
+        records, meta, manifest = parser.load_source(self.BAD_TRAIL)
+        roles = ["agent-alpha", "ci-bot-claude"]
+        parsed = parser.normalise(records, meta, manifest, roles)
+        by_id = {e["event_id"]: e for e in parsed["events"]}
+        p = by_id["bd-4"]["principal"]
+        self.assertFalse(p["is_human"])
+        self.assertEqual(p["role_name"], "ci-bot-claude")
+        self.assertEqual(p["session_name"], "AKIA")
+        got = attr.compute(parsed["events"], roles)
+        self.assertEqual(got["non_human_mutating"], 5)
+        self.assertEqual(got["attributed_to_named_agent"], 4)
+        self.assertEqual(got["coverage"], "0.8000")
+
+        unlisted = parser.normalise(records, meta, manifest, ["agent-alpha"])
+        u = {e["event_id"]: e for e in unlisted["events"]}
+        self.assertTrue(u["bd-4"]["principal"]["is_human"])
+        got2 = attr.compute(unlisted["events"], ["agent-alpha"])
+        self.assertEqual(got2["non_human_mutating"], 4)
+        self.assertEqual(got2["attributed_to_named_agent"], 3)
+        self.assertEqual(got2["coverage"], "0.7500")
+
+        candidate = parser.normalise(records, meta, manifest, None)
+        self.assertTrue({e["event_id"]: e for e in candidate["events"]}
+                        ["bd-4"]["principal"]["is_human"])
+        cand = attr.compute(candidate["events"], None)
+        self.assertEqual(cand["mode"], "candidate")
+        self.assertIsNone(cand["coverage"])
+        self.assertFalse(cand["named_coverage_available"])
+
+    def test_high_risk_classification_oracle_per_row(self):
+        rows = {
+            "PutBucketPolicy": "permission",
+            "PutKeyPolicy": "permission",
+            "PutBucketPublicAccessBlock": "permission",
+            "ModifySnapshotAttribute": "permission",
+            "AddPermission": "permission",
+            "AddUserToGroup": "permission",
+            "ScheduleKeyDeletion": "delete",
+        }
+        for name, expected in rows.items():
+            with self.subTest(name=name):
+                ev = {"eventName": name, "eventSource": "kms.amazonaws.com", "readOnly": False}
+                self.assertEqual(parser.classify_mutation(ev), expected)
+                ev.pop("readOnly")
+                self.assertEqual(parser.classify_mutation(ev), expected)
+
+    def test_demo_redaction_succeeds_and_has_no_hardcoded_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            demo = root / "demo"
+            r = whodid("demo", "--out", str(demo))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            red = root / "red"
+            r = whodid("analyze", str(demo / "trail.json"), "--agents",
+                       str(demo / "agents.yml"), "--redact", "--out", str(red))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            md = (red / "report.md").read_text(encoding="utf-8")
+            html = (red / "report.html").read_text(encoding="utf-8")
+            for name in ("agent-alpha", "agent-beta"):
+                self.assertNotIn(name, md)
+                self.assertNotIn(name, html)
+            self.assertIn("Give each agent its own IAM role", md)
+            self.assertIn("Give each agent its own IAM role", html)
+
+    def test_redaction_keeps_40_char_session_in_identity_fields(self):
+        session = "S" * 40
+        ev = {"eventVersion": "1.09", "eventID": "long-session",
+              "eventTime": "2026-12-20T00:00:00Z", "eventSource": "s3.amazonaws.com",
+              "eventName": "PutObject", "awsRegion": "us-east-1",
+              "recipientAccountId": "123456789012", "eventCategory": "Management",
+              "readOnly": False,
+              "userIdentity": {"type": "AssumedRole",
+                               "arn": f"arn:aws:sts::123456789012:assumed-role/agent-alpha/{session}",
+                               "principalId": f"AROAYOIPCKO4BEQWCWPQT:{session}",
+                               "sessionContext": {"sessionIssuer": {"userName": "agent-alpha"}}}}
+        parsed = parser.normalise([ev], {})
+        self.assertEqual(parsed["events"][0]["principal"]["session_name"], session)
+
+    def test_single_placeholder_and_headline_context(self):
+        attr_doc = {"mode": "named", "named_coverage_available": True,
+                    "coverage": "0.5000", "attributed_to_named_agent": 1,
+                    "non_human_mutating": 2, "total_mutating": 4,
+                    "candidate_role_count": 0, "reason_counts": {"attributed": 1,
+                                                                  "shared_role": 1},
+                    "reasons_by_event": {"a": "attributed", "s": "shared_role"},
+                    "agent_roles": []}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"],
+               "management_events": {"complete": True}, "excluded_error_events": 2}
+        events = [{"event_id": "a", "event_name": "CreateBucket", "mutation_class": "create",
+                   "is_mutating": True, "error_code": None, "event_source": "s3.amazonaws.com",
+                   "principal": {"role_name": "agent-alpha", "is_human": False,
+                                 "session_name": "s1"}}]
+        ctx = reporter.build(attr_doc, cov, events)
+        md = reporter.render_md(ctx)
+        html = reporter.render_html(ctx)
+        self.assertEqual(md.count("No additional finding in this export"), 1)
+        self.assertEqual(html.count("No additional finding in this export"), 1)
+        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s).", md)
+        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s).", html)
 
 
 if __name__ == "__main__":

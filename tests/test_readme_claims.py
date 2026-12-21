@@ -47,6 +47,7 @@ class ReadmeClaimsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.readme = (REPO / "README.md").read_text(encoding="utf-8")
         cls.pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+        cls.notes = (REPO / "RELEASE_NOTES.md").read_text(encoding="utf-8")
 
     # -- release consistency (does not read README) ----------------------
 
@@ -94,8 +95,12 @@ class ReadmeClaimsTests(unittest.TestCase):
         self.assertNotIn("0.2.0", self.readme, "README must not carry the prior current release")
         current = re.search(r"Current PyPI release: \*\*([0-9.]+)\*\*", self.readme)
         self.assertIsNotNone(current, "README must state the current PyPI release")
-        self.assertEqual(current.group(1), whodid.__version__,
-                         "README current release must match the package version")
+        notes_current = re.search(
+            r"current PyPI release is \*\*([0-9.]+)\*\*", self.notes, re.I)
+        self.assertIsNotNone(notes_current,
+                             "RELEASE_NOTES must state the current PyPI release")
+        self.assertEqual(current.group(1), notes_current.group(1),
+                         "README current release must match RELEASE_NOTES")
         # The console script is what a reader runs: documented in README and pyproject.
         self.assertIn("whodid demo", self.readme, "README must show the console script in use")
         self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")

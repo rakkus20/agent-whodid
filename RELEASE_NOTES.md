@@ -1,6 +1,21 @@
-# agent-whodid 0.3.0 — changes, incident, Security Hub ASFF
+# agent-whodid 0.3.1 — correctness fixes
 
-**Status:** **released.** **0.3.0** is live on PyPI (`agent-whodid`; console script `whodid`), released **20 December 2026 (US Eastern)**; **0.2.0** is the prior release. 0.3.0 adds windowed commands (`changes`, `incident`) and Security Hub ASFF output; the attribution numbers are unchanged.
+**Status:** **release-pending.** The current PyPI release is **0.3.0** (`agent-whodid`; console script `whodid`). 0.3.1 fixes correctness in agent-action reporting, IAM-user agents, high-risk classification, denied attempts, redaction and the `--version` build ID; attribution numbers on the existing real exports are unchanged.
+
+## Changes in 0.3.1
+
+- **IAM-user agents:** an `IAMUser` whose name is listed in `agents.yml` is treated as an agent, with an effective session from the access-key prefix (or `none` when absent). An unlisted IAM user remains human; candidate mode is unchanged.
+- **High-risk classification:** an explicit table before the prefix rules classifies `PutBucketPolicy`, `PutKeyPolicy`, `PutBucketPublicAccessBlock`, `ModifySnapshotAttribute`, `AddPermission` and `AddUserToGroup` as `permission`, and `ScheduleKeyDeletion` as `delete`.
+- **Incident/changes agent actions:** the report shows attributed agent deletes and permission changes by agent, session and resource. ASFF emits attributed delete findings as **HIGH**, attributed permission findings as **MEDIUM**, and keeps unattributed findings as INFORMATIONAL.
+- **Denied mutating attempts:** failed mutation attempts are listed by agent/session in incident and changes reports and remain outside coverage.
+- **Redaction and identity fields:** fixed the demo `--redact` failure; forty-character ARN/session identities are no longer mistaken for secret values, and session names are aliased in redacted reports. Unredacted `receipt.json` can still expose account IDs through input paths.
+- **Report cleanup:** the coverage headline now sits next to the human/IAM-user and error counts it excludes; one placeholder finding is shown instead of repeated blocks; unused/misleading scope counters are removed.
+- **Documentation:** removed the README drift sentence; updated the "I ran it" template with the direct Discussion #6 link, receipt-path warning, self-declared Tier B rule, `mode` location, user-chosen `--out` paths and `--version` build ID; the CLI hint now links Discussion #6. `whodid --version` now prints the build ID.
+- **Tests:** updated and expanded; current count below. Version bump to 0.3.1.
+
+## Changes in 0.3.0
+
+**0.3.0 release status:** **released.** **0.3.0** is live on PyPI (`agent-whodid`; console script `whodid`), released **20 December 2026 (US Eastern)**; **0.2.0** was the prior release. 0.3.0 adds windowed commands (`changes`, `incident`) and Security Hub ASFF output; the attribution numbers are unchanged.
 
 ## Changes since 0.2.0
 
@@ -88,7 +103,7 @@ tool regression**.
 
 ## Tests and CI
 
-- **165 tests**, 1 known **local** skip:
+- **171 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.
@@ -98,7 +113,7 @@ tool regression**.
 
 ## Version
 
-`pyproject.toml` version **0.3.0** == `whodid.__version__` **0.3.0**.
+`pyproject.toml` version **0.3.1** == `whodid.__version__` **0.3.1**.
 
 ## Not in this release
 

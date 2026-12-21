@@ -73,6 +73,7 @@ evidence/T1/T1_RUN_SUMMARY.md
 **/.whodid-run.json
 **/agents.yml
 !tests/fixtures/t1_shape/agents.yml
+!tests/fixtures/bad_day/agents.yml
 reports/cowork/
 reports/codex/SCOPE_CONTROL.md
 reports/codex/SCOPE_CONTROL_EVIDENCE.txt
