@@ -574,9 +574,9 @@ def _redact(obj, alias: dict):
 
 
 def _action_section(text: str) -> str:
-    """Return the report's Agent actions section, where resource values appear."""
-    for start_marker, end_marker in (("## Agent actions", "\n## "),
-                                     ("<h2>Agent actions</h2>", "<h2>")):
+    """Return the report's Non-human actions section, where resource values appear."""
+    for start_marker, end_marker in (("## Non-human actions", "\n## "),
+                                     ("<h2>Non-human actions</h2>", "<h2>")):
         start = text.find(start_marker)
         if start != -1:
             body = start + len(start_marker)

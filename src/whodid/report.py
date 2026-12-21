@@ -122,6 +122,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         p = e.get("principal") or {}
         if p.get("is_human") or p.get("is_service"):
             continue
+        if e.get("event_class", "management") != "management":
+            continue
         role = p.get("role_name") or p.get("type") or "unknown"
         session = p.get("session_name") or "none"
         action = {
@@ -160,7 +162,9 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         item["mutation_class"] = e.get("mutation_class")
         item["reason"] = reason
         agent_actions.append(item)
-    agent_actions.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
+    agent_actions.sort(key=lambda x: (0 if x["role"] in listed_roles else 1,
+                                     0 if x.get("mutation_class") == "delete" else 1,
+                                     x["role"], x["session"], x["event_time"], x["event_name"]))
     agent_actions_more = max(0, len(agent_actions) - 50)
     agent_actions = agent_actions[:50]
     denied_attempts.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
@@ -468,7 +472,7 @@ def _md_actions(ctx: dict) -> list:
     if not (actions or actions_more or candidate_actions or denied or denied_more
             or denied_unlisted or denied_candidate or other):
         return []
-    out = ["## Agent actions", ""]
+    out = ["## Non-human actions", ""]
     if actions or actions_more or candidate_actions:
         out += ["Deletes and permission or protection changes:", ""]
     if actions:
@@ -519,7 +523,7 @@ def _html_actions(ctx: dict) -> str:
             or denied_unlisted or denied_candidate or other):
         return ""
     esc = _html.escape
-    parts = ["<h2>Agent actions</h2>"]
+    parts = ["<h2>Non-human actions</h2>"]
     if actions or actions_more or candidate_actions:
         parts.append("<h3>Deletes and permission or protection changes</h3>")
     if actions:

@@ -26,6 +26,7 @@ sys.path.insert(0, str(SRC))
 
 import whodid  # noqa: E402
 from whodid import attribution as attr  # noqa: E402
+from whodid import asff  # noqa: E402
 from whodid import parse as parser  # noqa: E402
 from whodid import report as reporter  # noqa: E402
 
@@ -545,15 +546,15 @@ class V031CorrectnessTests(unittest.TestCase):
             md = (out / "report.md").read_text(encoding="utf-8")
             self.assertIn("1 listed name(s) matched IAM users: user-level attribution, session = key prefix", md)
             html = (out / "report.html").read_text(encoding="utf-8")
-            self.assertIn("## Agent actions", md)
+            self.assertIn("## Non-human actions", md)
             self.assertIn("Deletes and permission or protection changes", md)
             self.assertIn("| Attribution |", md)
             self.assertIn("Access-denied mutating attempts (not in coverage)", md)
             self.assertIn("non-human IAM, permission and protection changes", md)
             self.assertIn("may be benign", md)
             self.assertNotIn("highest-blast-radius", md)
-            self.assertIn("<h2>Agent actions</h2>", html)
-            ac = md.split("## Agent actions", 1)[1].split("## ", 1)[0]
+            self.assertIn("<h2>Non-human actions</h2>", html)
+            ac = md.split("## Non-human actions", 1)[1].split("## ", 1)[0]
             for text in ("agent-alpha", "ci-bot-claude", "PutBucketPolicy",
                          "DeleteBucket", "prod-backups", "AttachRolePolicy", "AccessDenied"):
                 self.assertIn(text, ac)
@@ -715,8 +716,11 @@ class V031CorrectnessTests(unittest.TestCase):
             for text in ("prod-backups", "prod-shared", "ci-bot-claude", "agent-alpha"):
                 self.assertNotIn(text, md)
                 self.assertNotIn(text, html)
-            self.assertIn("## Agent actions", md)
+            self.assertIn("## Non-human actions", md)
             self.assertIn("Access-denied mutating attempts (not in coverage)", md)
+            v = whodid("verify", str(out), "--agents", str(self.BAD_AGENTS),
+                       "--input", str(self.BAD_TRAIL))
+            self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
 
     def test_listed_iam_user_without_access_key_redacts(self):
         with tempfile.TemporaryDirectory() as d:
@@ -950,7 +954,7 @@ class V031CorrectnessTests(unittest.TestCase):
                        "--redact", "--out", str(out))
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             md = (out / "report.md").read_text(encoding="utf-8")
-            ac = md.split("## Agent actions", 1)[1].split("## ", 1)[0]
+            ac = md.split("## Non-human actions", 1)[1].split("## ", 1)[0]
             self.assertNotIn("| data |", ac)
             self.assertIn("DeleteBucket", ac)
 
@@ -975,6 +979,67 @@ class V031CorrectnessTests(unittest.TestCase):
         ctx = reporter.build(attr_doc, cov, events, scope={"exclude_roles": []})
         md = reporter.render_md(ctx)
         self.assertIn("excludes 2 human, IAM-user or federated mutating management event(s) and 1 error event(s) of any kind.", md)
+
+
+
+    def test_data_event_action_is_excluded(self):
+        ev = {"event_id": "data1", "event_name": "DeleteObject",
+              "event_source": "s3.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+              "mutation_class": "delete", "is_mutating": True, "error_code": None,
+              "event_class": "data", "resource": "data-bucket",
+              "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                            "is_human": False, "is_service": False}}
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 1, "non_human_mutating": 1,
+                    "total_mutating": 1, "candidate_role_count": 0,
+                    "reason_counts": {"attributed": 1},
+                    "reasons_by_event": {"data1": "attributed"},
+                    "candidate_roles": [], "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 0}
+        ctx = reporter.build(attr_doc, cov, [ev])
+        self.assertEqual(ctx["agent_actions"], [])
+        self.assertEqual(ctx["agent_actions_more"], 0)
+        candidate = dict(attr_doc, mode="candidate", named_coverage_available=False,
+                         coverage=None, agent_roles=[], attributed_to_named_agent=0)
+        cctx = reporter.build(candidate, cov, [ev])
+        self.assertEqual(cctx["agent_actions_candidate_count"], 0)
+        self.assertEqual(asff.build_findings(candidate, [ev]), [])
+
+    def test_priority_sort_keeps_listed_agent_action_under_cap(self):
+        events = []
+        for i in range(55):
+            events.append({"event_id": f"u{i:02d}", "event_name": "DeleteBucket",
+                           "event_source": "s3.amazonaws.com",
+                           "event_time": "2026-12-20T20:00:00Z",
+                           "mutation_class": "delete", "is_mutating": True,
+                           "error_code": None, "event_class": "management",
+                           "principal": {"role_name": "zz-unlisted", "session_name": "s1",
+                                         "is_human": False, "is_service": False}})
+        events.append({"event_id": "listed", "event_name": "PutBucketPolicy",
+                       "event_source": "s3.amazonaws.com",
+                       "event_time": "2026-12-20T20:00:00Z",
+                       "mutation_class": "permission", "is_mutating": True,
+                       "error_code": None, "event_class": "management",
+                       "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                                     "is_human": False, "is_service": False}})
+        reasons = {f"u{i:02d}": "shared_role" for i in range(55)}
+        reasons["listed"] = "attributed"
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 1, "non_human_mutating": 56,
+                    "total_mutating": 56, "candidate_role_count": 0,
+                    "reason_counts": {"attributed": 1, "shared_role": 55},
+                    "reasons_by_event": reasons, "candidate_roles": [],
+                    "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 0}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual(len(ctx["agent_actions"]), 50)
+        self.assertEqual(ctx["agent_actions_more"], 6)
+        self.assertTrue(any(x["role"] == "agent-alpha" and x["event_name"] == "PutBucketPolicy"
+                            for x in ctx["agent_actions"]))
 
 
 if __name__ == "__main__":
