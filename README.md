@@ -178,6 +178,9 @@ first four characters. The file is never refused for containing them.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
 - **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
+- **Agent actions need `--agents`.** Without a role list, candidate mode shows counts only for action and denied-attempt sections, not per-agent rows.
+- **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
+- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text.
 
 ---
 

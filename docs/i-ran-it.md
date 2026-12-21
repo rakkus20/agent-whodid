@@ -19,7 +19,7 @@ Use this template in the GitHub Discussions "I ran it" thread (Discussion #6):
 
 ```text
 Label: [Tier A sample] / [Tier B own-export]
-whodid version:
+whodid version (receipt.json -> tool_version):
 Build ID (from receipt.json or whodid --version, optional):
 Command used (include --since and --format if used; redact paths):
 Agents mode: named / candidate
@@ -45,7 +45,7 @@ credentials or customer data are included: yes
 - **Agents mode:** the `mode` field in `receipt.json` (also in `attribution.json`):
   `named` or `candidate`.
 - **Build ID:** `whodid --version` prints `whodid/<build ID>`; the same value is
-  `receipt.json` -> `build_id`.
+  `receipt.json` -> `build_id`. `--version` prints the build ID from 0.3.1.
 
 **Unredacted receipt warning:** an unredacted `receipt.json` can expose your AWS
 account ID through file names in its input manifest, and real role names through

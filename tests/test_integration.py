@@ -548,6 +548,9 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertIn("## Agent actions", md)
             self.assertIn("Attributed deletes and permission or protection changes", md)
             self.assertIn("Access-denied mutating attempts (not in coverage)", md)
+            self.assertIn("non-human IAM, permission and protection changes", md)
+            self.assertIn("may be benign", md)
+            self.assertNotIn("highest-blast-radius", md)
             self.assertIn("<h2>Agent actions</h2>", html)
             ac = md.split("## Agent actions", 1)[1].split("## ", 1)[0]
             for text in ("agent-alpha", "ci-bot-claude", "PutBucketPolicy",
@@ -578,7 +581,7 @@ class V031CorrectnessTests(unittest.TestCase):
                                     "AttachRolePolicy")
             self.assertEqual(whodid("verify", str(out)).returncode, 0)
 
-    def test_iam_user_agent_is_attribute_and_unlisted_stays_human(self):
+    def test_iam_user_agent_is_agent_and_unlisted_stays_human(self):
         records, meta, manifest = parser.load_source(self.BAD_TRAIL)
         roles = ["agent-alpha", "ci-bot-claude"]
         parsed = parser.normalise(records, meta, manifest, roles)
@@ -610,28 +613,28 @@ class V031CorrectnessTests(unittest.TestCase):
 
     def test_high_risk_classification_oracle_per_row(self):
         rows = {
-            "PutBucketPolicy": "permission",
-            "PutKeyPolicy": "permission",
-            "PutBucketPublicAccessBlock": "permission",
-            "ModifySnapshotAttribute": "permission",
-            "AddPermission": "permission",
-            "AddUserToGroup": "permission",
-            "PutBucketAcl": "permission",
-            "PutObjectAcl": "permission",
-            "PutResourcePolicy": "permission",
-            "CreateGrant": "permission",
-            "ModifyImageAttribute": "permission",
-            "ModifyDBSnapshotAttribute": "permission",
-            "StopLogging": "delete",
-            "UpdateTrail": "permission",
-            "PutEventSelectors": "permission",
-            "PutBucketVersioning": "permission",
-            "PutBucketLifecycleConfiguration": "permission",
-            "ScheduleKeyDeletion": "delete",
+            "PutBucketPolicy": ("s3.amazonaws.com", "permission"),
+            "PutKeyPolicy": ("kms.amazonaws.com", "permission"),
+            "PutBucketPublicAccessBlock": ("s3.amazonaws.com", "permission"),
+            "ModifySnapshotAttribute": ("ec2.amazonaws.com", "permission"),
+            "AddPermission": ("lambda.amazonaws.com", "permission"),
+            "AddUserToGroup": ("iam.amazonaws.com", "permission"),
+            "PutBucketAcl": ("s3.amazonaws.com", "permission"),
+            "PutObjectAcl": ("s3.amazonaws.com", "permission"),
+            "PutResourcePolicy": ("secretsmanager.amazonaws.com", "permission"),
+            "CreateGrant": ("kms.amazonaws.com", "permission"),
+            "ModifyImageAttribute": ("ec2.amazonaws.com", "permission"),
+            "ModifyDBSnapshotAttribute": ("rds.amazonaws.com", "permission"),
+            "StopLogging": ("cloudtrail.amazonaws.com", "delete"),
+            "UpdateTrail": ("cloudtrail.amazonaws.com", "permission"),
+            "PutEventSelectors": ("cloudtrail.amazonaws.com", "permission"),
+            "PutBucketVersioning": ("s3.amazonaws.com", "permission"),
+            "PutBucketLifecycleConfiguration": ("s3.amazonaws.com", "permission"),
+            "ScheduleKeyDeletion": ("kms.amazonaws.com", "delete"),
         }
-        for name, expected in rows.items():
+        for name, (source, expected) in rows.items():
             with self.subTest(name=name):
-                ev = {"eventName": name, "eventSource": "kms.amazonaws.com", "readOnly": False}
+                ev = {"eventName": name, "eventSource": source, "readOnly": False}
                 self.assertEqual(parser.classify_mutation(ev), expected)
                 ev.pop("readOnly")
                 self.assertEqual(parser.classify_mutation(ev), expected)
@@ -691,8 +694,8 @@ class V031CorrectnessTests(unittest.TestCase):
         html = reporter.render_html(ctx)
         self.assertEqual(md.count("No additional finding in this export"), 1)
         self.assertEqual(html.count("No additional finding in this export"), 1)
-        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s) of any kind.", md)
-        self.assertIn("Context: this headline excludes 2 human/IAM-user mutating management event(s) and 2 error event(s) of any kind.", html)
+        self.assertIn("Context: this headline excludes 2 human, IAM-user or federated mutating management event(s) and 2 error event(s) of any kind.", md)
+        self.assertIn("Context: this headline excludes 2 human, IAM-user or federated mutating management event(s) and 2 error event(s) of any kind.", html)
 
 
 
@@ -855,6 +858,33 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertIn("PutBucketPolicy", md)
             self.assertNotIn("role-02BucketPolicy", md)
             self.assertNotIn("prod-backups", md)
+
+
+
+    def test_agent_actions_are_capped_at_50(self):
+        events = []
+        for i in range(55):
+            events.append({"event_id": f"a{i:02d}", "event_name": "DeleteBucket",
+                           "event_source": "s3.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+                           "mutation_class": "delete", "is_mutating": True, "error_code": None,
+                           "principal": {"role_name": "agent-alpha", "session_name": "s1",
+                                         "is_human": False, "is_service": False}})
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 55, "non_human_mutating": 55,
+                    "total_mutating": 55, "candidate_role_count": 0,
+                    "reason_counts": {"attributed": 55},
+                    "reasons_by_event": {f"a{i:02d}": "attributed" for i in range(55)},
+                    "candidate_roles": [], "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 0}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual(len(ctx["agent_actions"]), 50)
+        self.assertEqual(ctx["agent_actions_more"], 5)
+        md = reporter.render_md(ctx)
+        html = reporter.render_html(ctx)
+        self.assertIn("5 more attributed action(s) not shown.", md)
+        self.assertIn("5 more attributed action(s) not shown.", html)
 
 
 if __name__ == "__main__":

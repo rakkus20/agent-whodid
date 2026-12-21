@@ -98,8 +98,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
     if perms:
         findings.append({
             "title": f"{len(perms)} non-human IAM, permission and protection changes",
-            "detail": "IAM, permission and protection changes by non-human principals are the highest-blast-radius category "
-                      "and the first place to require a per-agent role.",
+            "detail": "These include IAM, resource-policy, sharing and audit/protection settings, so some entries "
+                      "(for example enabling versioning) may be benign. Review the list.",
             "evidence": ", ".join(sorted({e["event_name"] for e in perms})[:5]),
         })
     if len(findings) < 3:
@@ -155,6 +155,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             item["mutation_class"] = e.get("mutation_class")
             agent_actions.append(item)
     agent_actions.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
+    agent_actions_more = max(0, len(agent_actions) - 50)
+    agent_actions = agent_actions[:50]
     denied_attempts.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
     denied_more = max(0, len(denied_attempts) - 50)
     denied_attempts = denied_attempts[:50]
@@ -167,6 +169,7 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "destructive_unattributed": len(destructive),
         "permission_changes": len(perms),
         "agent_actions": agent_actions,
+        "agent_actions_more": agent_actions_more,
         "denied_attempts": denied_attempts,
         "denied_more": denied_more,
         "denied_unlisted": denied_unlisted,
@@ -441,12 +444,13 @@ def _role_header(ctx: dict, rows: list) -> str:
 
 def _md_actions(ctx: dict) -> list:
     actions = ctx.get("agent_actions") or []
+    actions_more = int(ctx.get("agent_actions_more") or 0)
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
     denied_unlisted = int(ctx.get("denied_unlisted") or 0)
     denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not (actions or denied or denied_more or denied_unlisted or denied_candidate or other):
+    if not (actions or actions_more or denied or denied_more or denied_unlisted or denied_candidate or other):
         return []
     out = ["## Agent actions", ""]
     if actions:
@@ -458,6 +462,8 @@ def _md_actions(ctx: dict) -> list:
             out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
                        f"{x['resource'] or '—'} | {x['event_time']} |")
         out.append("")
+        if actions_more:
+            out += [f"{actions_more} more attributed action(s) not shown.", ""]
     if denied or denied_more or denied_unlisted or denied_candidate:
         out += ["Access-denied mutating attempts (not in coverage):", ""]
         if denied:
@@ -482,12 +488,13 @@ def _md_actions(ctx: dict) -> list:
 
 def _html_actions(ctx: dict) -> str:
     actions = ctx.get("agent_actions") or []
+    actions_more = int(ctx.get("agent_actions_more") or 0)
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
     denied_unlisted = int(ctx.get("denied_unlisted") or 0)
     denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not (actions or denied or denied_more or denied_unlisted or denied_candidate or other):
+    if not (actions or actions_more or denied or denied_more or denied_unlisted or denied_candidate or other):
         return ""
     esc = _html.escape
     parts = ["<h2>Agent actions</h2>"]
@@ -501,6 +508,8 @@ def _html_actions(ctx: dict) -> str:
                      f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
                      "<th>Resource</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")
+        if actions_more:
+            parts.append(f"<p>{actions_more} more attributed action(s) not shown.</p>")
     if denied or denied_more or denied_unlisted or denied_candidate:
         parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>")
         if denied:
@@ -531,7 +540,7 @@ def _context_sentence(a: dict, cov: dict) -> str:
     non_human = a.get("non_human_mutating", 0) or 0
     human = max(0, int(total) - int(non_human))
     errors = int(cov.get("excluded_error_events", 0) or 0)
-    return (f"Context: this headline excludes {human} human/IAM-user mutating management "
+    return (f"Context: this headline excludes {human} human, IAM-user or federated mutating management "
             f"event(s) and {errors} error event(s) of any kind.")
 
 
