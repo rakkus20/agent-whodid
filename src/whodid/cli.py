@@ -557,7 +557,9 @@ def _redact(obj, alias: dict):
     """
     if not alias:
         return obj
-    pattern = re.compile("|".join(re.escape(n) for n in sorted(alias, key=len, reverse=True)))
+    pattern = re.compile(r"(?<![A-Za-z0-9_-])(?:"
+                         + "|".join(re.escape(n) for n in sorted(alias, key=len, reverse=True))
+                         + r")(?![A-Za-z0-9_-])")
 
     def walk(value):
         if isinstance(value, dict):

@@ -24,7 +24,7 @@
     </nav>
   </div>
 </header>
-<div class="site-release"><strong>Current PyPI release: 0.3.1.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
 <main class="prose">
 <h1>Tagging guide: declare an agent context in CloudTrail with <code>AWS_SDK_UA_APP_ID</code></h1>
 <p><code>AWS_SDK_UA_APP_ID</code> sets a <strong>declared context label</strong> for the SDK process that sets it. The environment variable is process-wide. Boto3 clients created in that process are expected to add the label to their requests; that is general SDK behavior and the December 2026 test did not verify it. In that test the label appeared as <strong><code>app/&lt;id&gt;</code></strong> inside <code>userAgent</code> on events from tagged Boto3 client calls. It is <strong>self-asserted</strong>: it records what the calling code says about itself, not who the caller is.</p>

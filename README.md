@@ -28,7 +28,7 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
 > alternative (`python -m pip install -e .`); the sdist and wheel are built from the release tag.
 >
-> Current PyPI release: **0.3.1**.
+> PyPI release status and notes: [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md).
 >
 > If you use `uv`, the synthetic demo can be run without a separate install:
 >
@@ -103,8 +103,8 @@ removal**; attribution and coverage use the normalised event set.
 
 `--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
 findings (SchemaVersion `2018-10-08`). Findings cover every unattributed non-human
-mutating management event in the view (with its reason text) and attributed delete
-or permission actions. Severity follows mutation class: delete **HIGH**, permission
+mutating management event in the view (with its reason text) and attributed delete,
+permission or protection actions. Severity follows mutation class: delete **HIGH**, permission
 **MEDIUM**, other **INFORMATIONAL**. The output is shaped to the documented
 required fields; it is **not validated by Security Hub** here. Import is a
 customer-side step and is not a single-command import: Security Hub's
@@ -127,9 +127,9 @@ then three findings:
 
 1. A shared role carrying most non-human mutations.
 2. Destructive actions with no named-agent attribution — **named-agent mode only**; suppressed in candidate mode because it would be a tautology.
-3. Non-human IAM/permission changes.
+3. Non-human IAM, permission and protection changes.
 
-Then an **Agent actions** section lists attributed deletes and permission changes
+Then an **Agent actions** section lists attributed deletes and permission or protection changes
 by agent, session and resource, access-denied mutating attempts outside coverage,
 and a count of other failed mutating attempts. **Resource** is populated only for
 S3 bucket calls (`bucketName`); IAM, KMS, EC2, Lambda and other calls show `—`.
@@ -177,7 +177,7 @@ first four characters. The file is never refused for containing them.
 - **Coverage is arithmetic over the records supplied.** It is not a safety, security or compliance claim.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
-- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user.
+- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
 
 ---
 

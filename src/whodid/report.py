@@ -97,8 +97,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         })
     if perms:
         findings.append({
-            "title": f"{len(perms)} non-human IAM/permission changes",
-            "detail": "Permission changes by non-human principals are the highest-blast-radius category "
+            "title": f"{len(perms)} non-human IAM, permission and protection changes",
+            "detail": "IAM, permission and protection changes by non-human principals are the highest-blast-radius category "
                       "and the first place to require a per-agent role.",
             "evidence": ", ".join(sorted({e["event_name"] for e in perms})[:5]),
         })
@@ -390,13 +390,13 @@ def _asff_md(info: dict) -> list:
         body = (f"`{info.get('file')}` contains **{n}** ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion `{info.get('schema_version')}`) for AWS "
                 "Security Hub. Findings cover unattributed non-human mutating management "
-                "events and attributed delete/permission actions; severity by mutation class: "
+                "events and attributed delete, permission or protection actions; severity by mutation class: "
                 "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
                 "their reason text.")
     else:
         body = (f"`{info.get('file')}` is an empty ASFF array (SchemaVersion "
                 f"`{info.get('schema_version')}`): no unattributed management events and no "
-                "attributed delete or permission actions in scope.")
+                "attributed delete, permission or protection actions in scope.")
     return ["## Security Hub ASFF", "", body, "",
             "Import is a customer-side step and is not a single-command import. Security Hub's "
             "BatchImportFindings accepts at most 100 findings per call, so split larger arrays "
@@ -405,7 +405,7 @@ def _asff_md(info: dict) -> list:
             "required ASFF fields and is not validated by Security Hub; whodid makes no AWS call. "
             "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`. "
             "Findings include `service_linked` unattributed events, cover every unattributed "
-            "non-human mutating management event in scope, and include attributed delete and permission actions.", ""]
+            "non-human mutating management event in scope, and include attributed delete, permission or protection actions.", ""]
 
 
 def _asff_html(info: dict) -> str:
@@ -415,13 +415,13 @@ def _asff_html(info: dict) -> str:
         body = (f"<code>{esc(str(info.get('file')))}</code> contains <b>{n}</b> ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion <code>{esc(str(info.get('schema_version')))}</code>) "
                 "for AWS Security Hub. Findings cover unattributed non-human mutating management "
-                "events and attributed delete/permission actions; severity by mutation class: "
+                "events and attributed delete, permission or protection actions; severity by mutation class: "
                 "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
                 "their reason text.")
     else:
         body = (f"<code>{esc(str(info.get('file')))}</code> is an empty ASFF array (SchemaVersion "
                 f"<code>{esc(str(info.get('schema_version')))}</code>): no unattributed management "
-                "events and no attributed delete or permission actions in scope.")
+                "events and no attributed delete, permission or protection actions in scope.")
     return f"""
 <h2>Security Hub ASFF</h2>
 <p>{body}</p>
@@ -451,7 +451,7 @@ def _md_actions(ctx: dict) -> list:
     out = ["## Agent actions", ""]
     if actions:
         header = _role_header(ctx, actions)
-        out += ["Attributed deletes and permission changes:", "",
+        out += ["Attributed deletes and permission or protection changes:", "",
                 f"| {header} | Session | Action | Resource | Event time |",
                 "|---|---|---|---|---|"]
         for x in actions:
@@ -497,7 +497,7 @@ def _html_actions(ctx: dict) -> str:
             f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
             f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
             f"<td>{esc(str(x['event_time']))}</td></tr>" for x in actions)
-        parts.append("<h3>Attributed deletes and permission changes</h3>"
+        parts.append("<h3>Attributed deletes and permission or protection changes</h3>"
                      f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
                      "<th>Resource</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")

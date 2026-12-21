@@ -92,22 +92,21 @@ class ReadmeClaimsTests(unittest.TestCase):
         self.assertNotIn("release-pending", low,
                          "README is version-neutral; release-pending belongs in RELEASE_NOTES")
         self.assertNotIn("pending", norm, "README must not carry pending release wording")
-        self.assertNotIn("0.3.0", self.readme,
-                         "README must not carry the prior current release")
-        current = re.search(r"Current PyPI release: \*\*([0-9.]+)\*\*", self.readme)
-        self.assertIsNotNone(current, "README must state the current PyPI release")
+        self.assertNotIn("current pypi release", low,
+                         "README must stay version-neutral; release status belongs in RELEASE_NOTES")
         notes_current = re.search(
             r"current PyPI release is \*\*([0-9.]+)\*\*", self.notes, re.I)
         self.assertIsNotNone(notes_current,
                              "RELEASE_NOTES must state the current PyPI release")
-        self.assertEqual(current.group(1), notes_current.group(1),
-                         "README current release must match RELEASE_NOTES")
-        self.assertEqual(current.group(1), whodid.__version__,
-                         "README current release must match the package version")
-        self.assertEqual(notes_current.group(1), whodid.__version__,
-                         "RELEASE_NOTES current release must match the package version")
-        self.assertNotIn("release-pending", self.notes[:300].lower(),
-                         "RELEASE_NOTES must not be release-pending after release")
+        status = re.search(r"\*\*Status:\*\*\s+\*\*(release-pending|released)\.\*\*",
+                           self.notes)
+        self.assertIsNotNone(status, "RELEASE_NOTES must state pending or released status")
+        if status.group(1) == "release-pending":
+            self.assertNotEqual(notes_current.group(1), whodid.__version__,
+                                "a pending release must not be claimed as the current PyPI release")
+        else:
+            self.assertEqual(notes_current.group(1), whodid.__version__,
+                             "released current PyPI release must match the package version")
         # The console script is what a reader runs: documented in README and pyproject.
         self.assertIn("whodid demo", self.readme, "README must show the console script in use")
         self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")

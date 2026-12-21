@@ -41,6 +41,7 @@ def build_findings(attribution: dict, events: list) -> list:
     One finding is emitted per unattributed non-human mutating management event
     and per attributed delete/permission action. Severity comes from the mutation
     class for every finding: delete HIGH, permission MEDIUM, other INFORMATIONAL.
+    User-facing titles call non-delete classes "high-risk change".
     Unattributed findings retain the not-attributable reason wording.
     ``attribution`` is the computed document for the same
     events; the caller is responsible for redacting events on a redacted run
@@ -82,10 +83,10 @@ def build_findings(attribution: dict, events: list) -> list:
         key = f"{event_id}|{account}|{region}"
         severity = SEVERITY_BY_CLASS.get(mutation_class, "INFORMATIONAL")
         if is_attributed:
-            label = "delete" if mutation_class == "delete" else "permission change"
+            label = "delete" if mutation_class == "delete" else "high-risk change"
             title = f"whodid: attributed agent {label}: {event_name}"
             description = (
-                f"whodid attributed this {mutation_class} action to named agent role "
+                f"whodid attributed this {label} to named agent role "
                 f"{role}" + (f" (session {session})" if session else "")
                 + f". Event: {source} {event_name}"
                 + (f"; resource: {resource_id}" if e.get("resource") else "")

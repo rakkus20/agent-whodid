@@ -1,12 +1,14 @@
 # agent-whodid 0.3.1 — correctness fixes
 
-**Status:** **released.** The current PyPI release is **0.3.1** (`agent-whodid`; console script `whodid`), released **21 December 2026 (US Eastern)**; **0.3.0** is the prior release. 0.3.1 fixes correctness in agent-action reporting, IAM-user agents, high-risk classification, denied attempts, redaction and the `--version` build ID; attribution numbers on the existing real exports are unchanged.
+**Status:** **release-pending.** The current PyPI release is **0.3.0** (`agent-whodid`; console script `whodid`). 0.3.1 fixes correctness in agent-action reporting, IAM-user agents, high-risk classification, denied attempts, redaction and the `--version` build ID; attribution numbers on the existing real exports are unchanged.
+
+**Post-publish release step:** after the PyPI upload and `pip index versions agent-whodid` confirms 0.3.1, flip this status to **released** with the publish date and current PyPI release 0.3.1, update the site current-release references to 0.3.1, and re-run the full suite, build/twine and strict launch packet. README stays version-neutral.
 
 ## Changes in 0.3.1
 
-- **IAM-user agents:** an `IAMUser` whose name is listed in `agents.yml` is treated as an agent, with an effective session from the access-key prefix (or `none` when absent). This is user-level attribution: two keys on the same user are indistinguishable, and a listed role name equal to an IAM-user name also marks that user. An unlisted IAM user remains human; candidate mode is unchanged.
+- **IAM-user agents:** an `IAMUser` whose name is listed in `agents.yml` is treated as an agent, with an effective session from the access-key prefix (or `none` when absent). This is user-level attribution: two keys on the same user are indistinguishable, and a listed role name equal to an IAM-user name also marks that user. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic. An unlisted IAM user remains human; candidate mode is unchanged.
 - **High-risk classification:** an explicit table before the prefix rules classifies `PutBucketPolicy`, `PutKeyPolicy`, `PutBucketPublicAccessBlock`, `PutBucketAcl`, `PutObjectAcl`, `PutResourcePolicy`, `CreateGrant`, `ModifySnapshotAttribute`, `ModifyImageAttribute`, `ModifyDBSnapshotAttribute`, `PutEventSelectors`, `PutBucketVersioning`, `PutBucketLifecycleConfiguration`, `UpdateTrail`, `AddPermission` and `AddUserToGroup` as `permission`, and `ScheduleKeyDeletion`/`StopLogging` as `delete`.
-- **Agent actions:** the report shows attributed agent deletes and permission changes by agent, session and resource; **Resource** is populated only for S3 bucket calls (`bucketName`), and IAM, KMS, EC2, Lambda and other calls show `—`. ASFF covers unattributed non-human mutating events and attributed delete/permission actions; severity follows mutation class for every finding: delete **HIGH**, permission **MEDIUM**, other **INFORMATIONAL**. Unattributed findings retain their reason text.
+- **Agent actions:** the report shows attributed agent deletes and permission or protection changes by agent, session and resource; **Resource** is populated only for S3 bucket calls (`bucketName`), and IAM, KMS, EC2, Lambda and other calls show `—`. ASFF covers unattributed non-human mutating events and attributed delete, permission or protection actions; severity follows mutation class for every finding: delete **HIGH**, permission **MEDIUM**, other **INFORMATIONAL**. Unattributed findings retain their reason text.
 - **Denied mutating attempts:** non-human access-denied mutating attempts (`AccessDenied`, `AccessDeniedException`, `UnauthorizedOperation`, `Client.UnauthorizedOperation`, and codes ending in `Unauthorized...`) are listed by agent/session, capped at 50 with a remaining count; other failed mutating attempts appear as a count only. They stay outside coverage.
 - **Redaction and identity fields:** fixed the demo `--redact` failure; forty-character ARN/session identities are no longer mistaken for secret values; session names are aliased except synthetic IAM sessions (`none` or key-prefix fallback); action resources are replaced with `—`, and real resource names are in the leak-check list. Unredacted `receipt.json` can expose account IDs through file names in its input manifest and role names through scope fields.
 - **Report cleanup:** the coverage headline sits next to the human/IAM-user and error-of-any-kind counts it excludes; one placeholder finding is shown instead of repeated blocks; unused/misleading scope counters are removed.
@@ -105,7 +107,7 @@ tool regression**.
 
 ## Tests and CI
 
-- **176 tests**, 1 known **local** skip:
+- **177 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.

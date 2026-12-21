@@ -62,6 +62,12 @@ def scan_text(text: str, names=(), kinds=STRUCTURAL) -> list:
         pattern = _PATTERNS.get(kind)
         if pattern is not None and _matches(kind, pattern, text):
             hits.append(kind)
-    if names and any(n and n in text for n in names):
-        hits.append("role_name")
+    name_list = [str(n) for n in (names or ()) if n]
+    if name_list:
+        pat = re.compile(r"(?<![A-Za-z0-9_-])(?:"
+                         + "|".join(re.escape(n) for n in sorted(set(name_list),
+                                                                 key=len, reverse=True))
+                         + r")(?![A-Za-z0-9_-])")
+        if pat.search(text):
+            hits.append("role_name")
     return sorted(set(hits))

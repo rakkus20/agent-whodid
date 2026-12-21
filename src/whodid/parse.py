@@ -466,6 +466,12 @@ def normalise(records: list, meta: dict | None = None, manifest: dict | None = N
         warnings.append(f"{manifest['bad_lines']} unparsable line(s) were skipped")
     if manifest and manifest.get("next_token"):
         warnings.append("lookup-events output contains NextToken: the export may be paginated or truncated")
+    iam_matched = sorted({e["principal"]["role_name"] for e in events
+                          if e["principal"].get("session_is_synthetic")
+                          and e["principal"].get("role_name")})
+    if iam_matched:
+        warnings.append(f"{len(iam_matched)} listed name(s) matched IAM users: "
+                        "user-level attribution, session = key prefix")
 
     coverage = {
         "window": {
@@ -496,6 +502,7 @@ def normalise(records: list, meta: dict | None = None, manifest: dict | None = N
         "limitations": [
             "management events only unless a data-event trail was enabled",
             "not retroactive: data events exist only if logged at the time",
+            "IAM users with both AKIA and ASIA credentials (for example GetSessionToken) appear as two sessions and can trip the 60-second fan-out heuristic",
         ],
     }
     return {"events": events, "coverage": coverage, "event_names": sorted(n for n in names if n)}

@@ -543,9 +543,10 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertEqual(a["coverage"], "0.8000")
             self.assertEqual(a["reason_counts"].get("shared_role"), 1)
             md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("1 listed name(s) matched IAM users: user-level attribution, session = key prefix", md)
             html = (out / "report.html").read_text(encoding="utf-8")
             self.assertIn("## Agent actions", md)
-            self.assertIn("Attributed deletes and permission changes", md)
+            self.assertIn("Attributed deletes and permission or protection changes", md)
             self.assertIn("Access-denied mutating attempts (not in coverage)", md)
             self.assertIn("<h2>Agent actions</h2>", html)
             ac = md.split("## Agent actions", 1)[1].split("## ", 1)[0]
@@ -565,6 +566,9 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertEqual(high["ProductFields"]["whodid_agent_role"], "ci-bot-claude")
             self.assertEqual(high["ProductFields"]["whodid_agent_session"], "AKIA")
             self.assertEqual(high["ProductFields"]["whodid_mutation_class"], "delete")
+            medium = next(f for f in findings if f["Severity"]["Label"] == "MEDIUM")
+            self.assertIn("high-risk change", medium["Title"])
+            self.assertNotIn("permission change", medium["Title"])
             shared_high = next(f for f in findings if f["Severity"]["Label"] == "HIGH"
                                and f["ProductFields"].get("whodid_reason") == "shared_role")
             self.assertIn("not attributable", shared_high["Title"].lower())
@@ -825,6 +829,32 @@ class V031CorrectnessTests(unittest.TestCase):
         self.assertNotIn("| Agent | Session | Attempted action", md)
         self.assertNotIn("candidate-one", md)
         self.assertNotIn("candidate-two", md)
+
+
+
+    def test_redaction_alias_boundaries_preserve_event_names_for_short_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ev = {"eventVersion": "1.09", "eventID": "put-session",
+                  "eventTime": "2026-12-20T20:00:00Z", "eventSource": "s3.amazonaws.com",
+                  "eventName": "PutBucketPolicy", "awsRegion": "us-east-1",
+                  "recipientAccountId": "123456789012", "eventCategory": "Management",
+                  "readOnly": False, "requestParameters": {"bucketName": "prod-backups"},
+                  "userIdentity": {"type": "AssumedRole",
+                                   "arn": "arn:aws:sts::123456789012:assumed-role/agent-alpha/Put",
+                                   "sessionContext": {"sessionIssuer": {"userName": "agent-alpha"}}}}
+            trail = root / "trail.json"
+            agents = root / "agents.yml"
+            trail.write_text(json.dumps({"Records": [ev]}), encoding="utf-8")
+            agents.write_text("roles:\n  - agent-alpha\n", encoding="utf-8")
+            out = root / "red"
+            r = whodid("analyze", str(trail), "--agents", str(agents),
+                       "--redact", "--out", str(out))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            md = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("PutBucketPolicy", md)
+            self.assertNotIn("role-02BucketPolicy", md)
+            self.assertNotIn("prod-backups", md)
 
 
 if __name__ == "__main__":
