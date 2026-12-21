@@ -5,12 +5,12 @@
 ## Changes in 0.3.1
 
 - **IAM-user agents:** an `IAMUser` whose name is listed in `agents.yml` is treated as an agent, with an effective session from the access-key prefix (or `none` when absent). This is user-level attribution: two keys on the same user are indistinguishable, and a listed role name equal to an IAM-user name also marks that user. An unlisted IAM user remains human; candidate mode is unchanged.
-- **High-risk classification:** an explicit table before the prefix rules classifies `PutBucketPolicy`, `PutKeyPolicy`, `PutBucketPublicAccessBlock`, `PutBucketAcl`, `PutObjectAcl`, `PutResourcePolicy`, `CreateGrant`, `ModifySnapshotAttribute`, `ModifyImageAttribute`, `ModifyDBSnapshotAttribute`, `AddPermission` and `AddUserToGroup` as `permission`, and `ScheduleKeyDeletion` as `delete`.
-- **Agent actions:** the report shows attributed agent deletes and permission changes by agent, session and resource. ASFF covers unattributed non-human mutating events and attributed delete/permission actions; severity follows mutation class for every finding: delete **HIGH**, permission **MEDIUM**, other **INFORMATIONAL**. Unattributed findings retain their reason text.
+- **High-risk classification:** an explicit table before the prefix rules classifies `PutBucketPolicy`, `PutKeyPolicy`, `PutBucketPublicAccessBlock`, `PutBucketAcl`, `PutObjectAcl`, `PutResourcePolicy`, `CreateGrant`, `ModifySnapshotAttribute`, `ModifyImageAttribute`, `ModifyDBSnapshotAttribute`, `PutEventSelectors`, `PutBucketVersioning`, `PutBucketLifecycleConfiguration`, `UpdateTrail`, `AddPermission` and `AddUserToGroup` as `permission`, and `ScheduleKeyDeletion`/`StopLogging` as `delete`.
+- **Agent actions:** the report shows attributed agent deletes and permission changes by agent, session and resource; **Resource** is populated only for S3 bucket calls (`bucketName`), and IAM, KMS, EC2, Lambda and other calls show `—`. ASFF covers unattributed non-human mutating events and attributed delete/permission actions; severity follows mutation class for every finding: delete **HIGH**, permission **MEDIUM**, other **INFORMATIONAL**. Unattributed findings retain their reason text.
 - **Denied mutating attempts:** non-human access-denied mutating attempts (`AccessDenied`, `AccessDeniedException`, `UnauthorizedOperation`, `Client.UnauthorizedOperation`, and codes ending in `Unauthorized...`) are listed by agent/session, capped at 50 with a remaining count; other failed mutating attempts appear as a count only. They stay outside coverage.
 - **Redaction and identity fields:** fixed the demo `--redact` failure; forty-character ARN/session identities are no longer mistaken for secret values; session names are aliased except synthetic IAM sessions (`none` or key-prefix fallback); action resources are replaced with `—`, and real resource names are in the leak-check list. Unredacted `receipt.json` can expose account IDs through file names in its input manifest and role names through scope fields.
 - **Report cleanup:** the coverage headline sits next to the human/IAM-user and error-of-any-kind counts it excludes; one placeholder finding is shown instead of repeated blocks; unused/misleading scope counters are removed.
-- **Documentation:** removed the README drift sentence; updated the "I ran it" template with the direct Discussion #6 link, receipt-file/scope warning, self-declared Tier B rule (hash changes on refresh, replacement, move or rename), `mode` location, user-chosen `--out` paths and `--version` build ID; the CLI hint links Discussion #6. `whodid --version` now prints the build ID.
+- **Documentation:** removed the README drift sentence; updated the "I ran it" template with the direct Discussion #6 link, receipt-file/scope warning, self-declared Tier B rule (hash changes on refresh, replacement or a file inside it renamed), `mode` location, user-chosen `--out` paths and `--version` build ID; the CLI hint links Discussion #6. `whodid --version` now prints the build ID.
 - **Regenerate 0.3.0 runs:** report structure and ASFF content changed. Existing 0.3.0 receipts and ASFF files must be regenerated and fail `verify` as stale under 0.3.1.
 - **Frozen re-check:** six v0.3.1 source analyses and verifies on the two real exports exited 0: T1 8/519 = 1.54 %, 8/21 = 38.10 % (plumbing), 8/22 = 36.36 % (roles); T1_second 8/538 = 1.49 %, 8/24 = 33.33 %, 8/39 = 20.51 %. The 8/538 = 1.49 % frozen figure is unchanged.
 - **Tests:** updated and expanded; current count below. Version bump to 0.3.1.
@@ -105,7 +105,7 @@ tool regression**.
 
 ## Tests and CI
 
-- **174 tests**, 1 known **local** skip:
+- **176 tests**, 1 known **local** skip:
   `test_integration.PackagingTests.test_offline_editable_install_and_demo` — it
   builds an install offline and skips when the `wheel` package is absent; CI has
   network and runs it.

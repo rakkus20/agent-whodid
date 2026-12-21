@@ -120,13 +120,18 @@ EXPLICIT_MUTATION_CLASSES = {
     "PutBucketAcl": "permission",
     "PutObjectAcl": "permission",
     "PutResourcePolicy": "permission",
+    "PutBucketVersioning": "permission",
+    "PutBucketLifecycleConfiguration": "permission",
+    "PutEventSelectors": "permission",
     "CreateGrant": "permission",
     "ModifySnapshotAttribute": "permission",
     "ModifyImageAttribute": "permission",
     "ModifyDBSnapshotAttribute": "permission",
     "AddPermission": "permission",
     "AddUserToGroup": "permission",
+    "UpdateTrail": "permission",
     "ScheduleKeyDeletion": "delete",
+    "StopLogging": "delete",
 }
 
 

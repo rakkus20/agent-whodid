@@ -618,6 +618,11 @@ class V031CorrectnessTests(unittest.TestCase):
             "CreateGrant": "permission",
             "ModifyImageAttribute": "permission",
             "ModifyDBSnapshotAttribute": "permission",
+            "StopLogging": "delete",
+            "UpdateTrail": "permission",
+            "PutEventSelectors": "permission",
+            "PutBucketVersioning": "permission",
+            "PutBucketLifecycleConfiguration": "permission",
             "ScheduleKeyDeletion": "delete",
         }
         for name, expected in rows.items():
@@ -645,19 +650,22 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertIn("Give each agent its own IAM role", md)
             self.assertIn("Give each agent its own IAM role", html)
 
-    def test_redaction_keeps_40_char_session_in_identity_fields(self):
+    def test_redaction_keeps_40_char_role_in_identity_fields(self):
+        role = "R" * 40
         session = "S" * 40
-        ev = {"eventVersion": "1.09", "eventID": "long-session",
+        ev = {"eventVersion": "1.09", "eventID": "long-role",
               "eventTime": "2026-12-20T00:00:00Z", "eventSource": "s3.amazonaws.com",
               "eventName": "PutObject", "awsRegion": "us-east-1",
               "recipientAccountId": "123456789012", "eventCategory": "Management",
               "readOnly": False,
               "userIdentity": {"type": "AssumedRole",
-                               "arn": f"arn:aws:sts::123456789012:assumed-role/agent-alpha/{session}",
+                               "arn": f"arn:aws:sts::123456789012:assumed-role/{role}/{session}",
                                "principalId": f"AROAYOIPCKO4BEQWCWPQT:{session}",
-                               "sessionContext": {"sessionIssuer": {"userName": "agent-alpha"}}}}
+                               "sessionContext": {"sessionIssuer": {"userName": role}}}}
         parsed = parser.normalise([ev], {})
-        self.assertEqual(parsed["events"][0]["principal"]["session_name"], session)
+        principal = parsed["events"][0]["principal"]
+        self.assertEqual(principal["role_name"], role)
+        self.assertEqual(principal["session_name"], session)
 
     def test_single_placeholder_and_headline_context(self):
         attr_doc = {"mode": "named", "named_coverage_available": True,
@@ -750,7 +758,7 @@ class V031CorrectnessTests(unittest.TestCase):
         attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
                     "attributed_to_named_agent": 0, "non_human_mutating": 0,
                     "total_mutating": 0, "candidate_role_count": 0, "reason_counts": {},
-                    "reasons_by_event": {}, "candidate_roles": [], "agent_roles": []}
+                    "reasons_by_event": {}, "candidate_roles": [], "agent_roles": ["agent-alpha"]}
         cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
                "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
                "excluded_error_events": 60}
@@ -763,6 +771,60 @@ class V031CorrectnessTests(unittest.TestCase):
         self.assertIn("7 more access-denied attempt(s) not shown.", md)
         self.assertIn("Other failed mutating attempts (not shown): 1.", md)
         self.assertNotIn("ThrottlingException", md)
+
+
+
+    def test_denied_unlisted_role_and_service_principal(self):
+        def attempt(eid, role, service=False):
+            return {"event_id": eid, "event_name": "AttachRolePolicy",
+                    "event_source": "iam.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+                    "error_code": "AccessDenied", "is_mutating": False,
+                    "attempted_mutation_class": "permission",
+                    "principal": {"role_name": role, "session_name": "s1",
+                                  "is_human": False, "is_service": service}}
+        events = [attempt("l1", "agent-alpha"), attempt("u1", "unlisted-bot"),
+                  attempt("svc1", "ssm.amazonaws.com", service=True)]
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "1.0000",
+                    "attributed_to_named_agent": 0, "non_human_mutating": 0,
+                    "total_mutating": 0, "candidate_role_count": 0, "reason_counts": {},
+                    "reasons_by_event": {}, "candidate_roles": [], "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 3}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual([x["role"] for x in ctx["denied_attempts"]], ["agent-alpha"])
+        self.assertEqual(ctx["denied_unlisted"], 1)
+        self.assertEqual(ctx["denied_candidate_count"], 0)
+        md = reporter.render_md(ctx)
+        self.assertIn("| Agent | Session | Attempted action", md)
+        self.assertIn("1 denied attempts by roles not in agents.yml.", md)
+        self.assertNotIn("unlisted-bot", md)
+        self.assertNotIn("ssm.amazonaws.com", md)
+
+    def test_denied_candidate_mode_is_count_only(self):
+        def attempt(eid, role):
+            return {"event_id": eid, "event_name": "AttachRolePolicy",
+                    "event_source": "iam.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+                    "error_code": "AccessDenied", "is_mutating": False,
+                    "attempted_mutation_class": "permission",
+                    "principal": {"role_name": role, "session_name": "s1",
+                                  "is_human": False, "is_service": False}}
+        events = [attempt("c1", "candidate-one"), attempt("c2", "candidate-two")]
+        attr_doc = {"mode": "candidate", "named_coverage_available": False, "coverage": None,
+                    "attributed_to_named_agent": 0, "non_human_mutating": 0,
+                    "total_mutating": 0, "candidate_role_count": 2, "reason_counts": {},
+                    "reasons_by_event": {}, "candidate_roles": [], "agent_roles": []}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 2}
+        ctx = reporter.build(attr_doc, cov, events)
+        self.assertEqual(ctx["denied_attempts"], [])
+        self.assertEqual(ctx["denied_candidate_count"], 2)
+        md = reporter.render_md(ctx)
+        self.assertIn("2 access-denied mutating attempt(s) in candidate mode", md)
+        self.assertNotIn("| Agent | Session | Attempted action", md)
+        self.assertNotIn("candidate-one", md)
+        self.assertNotIn("candidate-two", md)
 
 
 if __name__ == "__main__":

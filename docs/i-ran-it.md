@@ -13,7 +13,7 @@ Use this template in the GitHub Discussions "I ran it" thread (Discussion #6):
 - **`[Tier B own-export]`** — a self-declared label for a run on a CloudTrail
   export from your own account. The label is not verified by the project; the
   receipt input SHA-256 identifies the file supplied at run time and changes if the
-  export is refreshed, replaced, moved or renamed.
+  export is refreshed, replaced or a file inside it renamed.
 
 ## Template
 

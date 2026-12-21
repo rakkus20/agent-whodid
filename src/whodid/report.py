@@ -113,9 +113,13 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
     agent_actions = []
     denied_attempts = []
     other_failed_attempts = 0
+    denied_unlisted = 0
+    denied_candidate_count = 0
+    listed_roles = set(attribution.get("agent_roles") or [])
+    candidate_mode = attribution.get("mode") == "candidate"
     for e in events:
         p = e.get("principal") or {}
-        if p.get("is_human"):
+        if p.get("is_human") or p.get("is_service"):
             continue
         role = p.get("role_name") or p.get("type") or "unknown"
         session = p.get("session_name") or "none"
@@ -131,10 +135,15 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             attempted = e.get("attempted_mutation_class")
             if attempted:
                 if _is_access_denied(e.get("error_code")):
-                    item = dict(action)
-                    item["mutation_class"] = attempted
-                    item["error_code"] = e.get("error_code")
-                    denied_attempts.append(item)
+                    if candidate_mode:
+                        denied_candidate_count += 1
+                    elif role in listed_roles:
+                        item = dict(action)
+                        item["mutation_class"] = attempted
+                        item["error_code"] = e.get("error_code")
+                        denied_attempts.append(item)
+                    else:
+                        denied_unlisted += 1
                 else:
                     other_failed_attempts += 1
             continue
@@ -160,6 +169,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "agent_actions": agent_actions,
         "denied_attempts": denied_attempts,
         "denied_more": denied_more,
+        "denied_unlisted": denied_unlisted,
+        "denied_candidate_count": denied_candidate_count,
         "other_failed_attempts": other_failed_attempts,
         "invertibility": reversibility.summarize(attribution, events),
     }
@@ -423,32 +434,47 @@ is not validated by Security Hub; whodid makes no AWS call. ASFF requires <code>
 """
 
 
+def _role_header(ctx: dict, rows: list) -> str:
+    listed = set((ctx.get("attribution") or {}).get("agent_roles") or [])
+    return "Agent" if rows and all(x.get("role") in listed for x in rows) else "Principal"
+
+
 def _md_actions(ctx: dict) -> list:
     actions = ctx.get("agent_actions") or []
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
+    denied_unlisted = int(ctx.get("denied_unlisted") or 0)
+    denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not actions and not denied and not denied_more and not other:
+    if not (actions or denied or denied_more or denied_unlisted or denied_candidate or other):
         return []
     out = ["## Agent actions", ""]
     if actions:
+        header = _role_header(ctx, actions)
         out += ["Attributed deletes and permission changes:", "",
-                "| Agent | Session | Action | Resource | Event time |",
+                f"| {header} | Session | Action | Resource | Event time |",
                 "|---|---|---|---|---|"]
         for x in actions:
             out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
                        f"{x['resource'] or '—'} | {x['event_time']} |")
         out.append("")
-    if denied:
-        out += ["Access-denied mutating attempts (not in coverage):", "",
-                "| Agent | Session | Attempted action | Resource | Error | Event time |",
-                "|---|---|---|---|---|---|"]
-        for x in denied:
-            out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
-                       f"{x['resource'] or '—'} | {x['error_code']} | {x['event_time']} |")
-        out.append("")
-        if denied_more:
-            out += [f"{denied_more} more access-denied attempt(s) not shown.", ""]
+    if denied or denied_more or denied_unlisted or denied_candidate:
+        out += ["Access-denied mutating attempts (not in coverage):", ""]
+        if denied:
+            header = _role_header(ctx, denied)
+            out += [f"| {header} | Session | Attempted action | Resource | Error | Event time |",
+                    "|---|---|---|---|---|---|"]
+            for x in denied:
+                out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
+                           f"{x['resource'] or '—'} | {x['error_code']} | {x['event_time']} |")
+            out.append("")
+            if denied_more:
+                out += [f"{denied_more} more access-denied attempt(s) not shown.", ""]
+        if denied_unlisted:
+            out += [f"{denied_unlisted} denied attempts by roles not in agents.yml.", ""]
+        if denied_candidate:
+            out += [f"{denied_candidate} access-denied mutating attempt(s) in candidate mode "
+                    "(not listed, not in coverage).", ""]
     if other:
         out += [f"Other failed mutating attempts (not shown): {other}.", ""]
     return out
@@ -458,32 +484,43 @@ def _html_actions(ctx: dict) -> str:
     actions = ctx.get("agent_actions") or []
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
+    denied_unlisted = int(ctx.get("denied_unlisted") or 0)
+    denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not actions and not denied and not denied_more and not other:
+    if not (actions or denied or denied_more or denied_unlisted or denied_candidate or other):
         return ""
     esc = _html.escape
     parts = ["<h2>Agent actions</h2>"]
     if actions:
+        header = _role_header(ctx, actions)
         rows = "".join(
             f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
             f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
             f"<td>{esc(str(x['event_time']))}</td></tr>" for x in actions)
         parts.append("<h3>Attributed deletes and permission changes</h3>"
-                     "<table><thead><tr><th>Agent</th><th>Session</th><th>Action</th>"
+                     f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
                      "<th>Resource</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")
-    if denied:
-        rows = "".join(
-            f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
-            f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
-            f"<td>{esc(str(x['error_code']))}</td><td>{esc(str(x['event_time']))}</td></tr>"
-            for x in denied)
-        parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>"
-                     "<table><thead><tr><th>Agent</th><th>Session</th><th>Attempted action</th>"
-                     "<th>Resource</th><th>Error</th><th>Event time</th></tr></thead><tbody>"
-                     + rows + "</tbody></table>")
-        if denied_more:
-            parts.append(f"<p>{denied_more} more access-denied attempt(s) not shown.</p>")
+    if denied or denied_more or denied_unlisted or denied_candidate:
+        parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>")
+        if denied:
+            header = _role_header(ctx, denied)
+            rows = "".join(
+                f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
+                f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
+                f"<td>{esc(str(x['error_code']))}</td><td>{esc(str(x['event_time']))}</td></tr>"
+                for x in denied)
+            parts.append(f"<table><thead><tr><th>{esc(header)}</th><th>Session</th>"
+                         "<th>Attempted action</th><th>Resource</th><th>Error</th>"
+                         "<th>Event time</th></tr></thead><tbody>"
+                         + rows + "</tbody></table>")
+            if denied_more:
+                parts.append(f"<p>{denied_more} more access-denied attempt(s) not shown.</p>")
+        if denied_unlisted:
+            parts.append(f"<p>{denied_unlisted} denied attempts by roles not in agents.yml.</p>")
+        if denied_candidate:
+            parts.append(f"<p>{denied_candidate} access-denied mutating attempt(s) in candidate mode "
+                         "(not listed, not in coverage).</p>")
     if other:
         parts.append(f"<p>Other failed mutating attempts (not shown): {other}.</p>")
     return "\n".join(parts)

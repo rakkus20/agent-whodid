@@ -131,8 +131,9 @@ then three findings:
 
 Then an **Agent actions** section lists attributed deletes and permission changes
 by agent, session and resource, access-denied mutating attempts outside coverage,
-and a count of other failed mutating attempts. Then an attribution-by-role table,
-the reason breakdown, and a five-step fix list.
+and a count of other failed mutating attempts. **Resource** is populated only for
+S3 bucket calls (`bucketName`); IAM, KMS, EC2, Lambda and other calls show `—`.
+Then an attribution-by-role table, the reason breakdown, and a five-step fix list.
 
 ## Scope and redaction
 
