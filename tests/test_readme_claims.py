@@ -92,7 +92,8 @@ class ReadmeClaimsTests(unittest.TestCase):
         self.assertNotIn("release-pending", low,
                          "README is version-neutral; release-pending belongs in RELEASE_NOTES")
         self.assertNotIn("pending", norm, "README must not carry pending release wording")
-        self.assertNotIn("0.2.0", self.readme, "README must not carry the prior current release")
+        self.assertNotIn("0.3.0", self.readme,
+                         "README must not carry the prior current release")
         current = re.search(r"Current PyPI release: \*\*([0-9.]+)\*\*", self.readme)
         self.assertIsNotNone(current, "README must state the current PyPI release")
         notes_current = re.search(
@@ -101,6 +102,12 @@ class ReadmeClaimsTests(unittest.TestCase):
                              "RELEASE_NOTES must state the current PyPI release")
         self.assertEqual(current.group(1), notes_current.group(1),
                          "README current release must match RELEASE_NOTES")
+        self.assertEqual(current.group(1), whodid.__version__,
+                         "README current release must match the package version")
+        self.assertEqual(notes_current.group(1), whodid.__version__,
+                         "RELEASE_NOTES current release must match the package version")
+        self.assertNotIn("release-pending", self.notes[:300].lower(),
+                         "RELEASE_NOTES must not be release-pending after release")
         # The console script is what a reader runs: documented in README and pyproject.
         self.assertIn("whodid demo", self.readme, "README must show the console script in use")
         self.assertRegex(self.pyproject, r"(?m)\[project\.scripts\][\s\S]*?^whodid\s*=")

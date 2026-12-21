@@ -24,10 +24,10 @@
     </nav>
   </div>
 </header>
-<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<div class="site-release"><strong>Current PyPI release: 0.3.1.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
 <main class="prose">
 <h1>Method and measurement definition</h1>
-<p><strong>Measurement definition:</strong> v0.1 (January 2027; this page). This is a versioned definition, not a product release number. <strong>Current PyPI release:</strong> 0.3.0. <strong>Attribution JSON schema string:</strong> <code>attribution.json</code> in v0.3.0 carries <code>"schema": "whodid-attribution/2"</code>. This schema string is separate from the measurement-definition version; it names the shape of the JSON output, not the definitions on this page.</p>
+<p><strong>Measurement definition:</strong> v0.1 (January 2027; this page). This is a versioned definition, not a product release number. <strong>Current PyPI release:</strong> 0.3.1. <strong>Attribution JSON schema string:</strong> <code>attribution.json</code> in v0.3.0 carries <code>"schema": "whodid-attribution/2"</code>. This schema string is separate from the measurement-definition version; it names the shape of the JSON output, not the definitions on this page.</p>
 <p>In short: whodid starts from the account log and lists non-human mutations that cannot be attributed to a named agent from the log alone. CloudTrail management events; not a complete record.</p>
 <h2>Inputs and the unit of measure</h2>
 <p><strong>Export.</strong> One or more local CloudTrail files (<code>.json</code>, <code>.jsonl</code>, <code>.json.gz</code>) or a directory. whodid reads the supplied files. It makes no AWS calls, opens no network connection, and keeps no telemetry.</p>

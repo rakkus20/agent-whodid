@@ -2,7 +2,7 @@
 
 **Measurement definition:** v0.1 (January 2027; this page). This is a versioned
 definition, not a product release number.
-**Current PyPI release:** 0.3.0.
+**Current PyPI release:** 0.3.1.
 **Attribution JSON schema string:** `attribution.json` in v0.3.0 carries
 `"schema": "whodid-attribution/2"`. This schema string is separate from the
 measurement-definition version; it names the shape of the JSON output, not the
