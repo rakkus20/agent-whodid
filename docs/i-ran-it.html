@@ -27,14 +27,14 @@
 <div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
 <main class="prose">
 <h1>I ran it — report template</h1>
-<p>Use this template in the GitHub Discussions "I ran it" thread: <a href="https://github.com/rakkus20/agent-whodid/discussions">https://github.com/rakkus20/agent-whodid/discussions</a>.</p>
+<p>Use this template in the GitHub Discussions "I ran it" thread (Discussion #6): <a href="https://github.com/rakkus20/agent-whodid/discussions/6">https://github.com/rakkus20/agent-whodid/discussions/6</a>.</p>
 <p><strong>Reports are self-reported and not verified by the project.</strong></p>
 <h2>Pick a label</h2>
-<ul><li><strong><code>[Tier A sample]</code></strong> — a run on the synthetic <code>whodid demo</code> sample or another shipped sample. This is practice and demonstrates the output; it is not an own-export report.</li><li><strong><code>[Tier B own-export]</code></strong> — a run on a CloudTrail export from your own account; its receipt input SHA-256 differs from the shipped samples.</li></ul>
+<ul><li><strong><code>[Tier A sample]</code></strong> — a run on the synthetic <code>whodid demo</code> sample or another shipped sample. This is practice and demonstrates the output; it is not an own-export report.</li><li><strong><code>[Tier B own-export]</code></strong> — a self-declared label for a run on a CloudTrail export from your own account. The label is not verified by the project; the receipt input SHA-256 identifies the file supplied at run time and changes if the export is refreshed, replaced or a file inside it renamed.</li></ul>
 <h2>Template</h2>
 <pre><code class="language-text">Label: [Tier A sample] / [Tier B own-export]
-whodid version:
-Build ID (from receipt or version output, optional):
+whodid version (receipt.json -&gt; tool_version):
+Build ID (from receipt.json or whodid --version, optional):
 Command used (include --since and --format if used; redact paths):
 Agents mode: named / candidate
 Window: changes 7d / incident 2h / other (include --since)
@@ -45,11 +45,12 @@ receipt.json SHA-256 (hash of the file):
 May we quote this report publicly? yes / no / private
 I confirm no raw exports, account IDs, ARNs, session names, object keys,
 credentials or customer data are included: yes</code></pre>
-<h2>Where to find the two SHA-256 values</h2>
-<ul><li><strong>Receipt input SHA-256:</strong> the <code>input_manifest.root_sha256</code> value in <code>receipt.json</code>.</li><li><strong><code>receipt.json</code> SHA-256:</strong> hash the <code>receipt.json</code> file itself after the run (<code>sha256sum out/receipt.json</code> on macOS/Linux; <code>Get-FileHash out\receipt.json -Algorithm SHA256</code> in PowerShell). Share the hash, not the file, if you prefer not to post the receipt contents.</li></ul>
+<h2>Where to find the values and mode</h2>
+<ul><li><strong>Receipt input SHA-256:</strong> the <code>input_manifest.root_sha256</code> value in <code>receipt.json</code>.</li><li><strong><code>receipt.json</code> SHA-256:</strong> hash the <code>receipt.json</code> file itself after the run. Use the directory you passed to <code>--out</code>: <code>shasum -a 256 &lt;your-out&gt;/receipt.json</code> on macOS/Linux; <code>Get-FileHash &lt;your-out&gt;\receipt.json -Algorithm SHA256</code> in PowerShell. Hash <code>receipt.json</code> after your last whodid command (<code>bundle</code> rewrites it). Share the hash, not the file, if you prefer not to post the receipt contents.</li><li><strong>Agents mode:</strong> the <code>mode</code> field in <code>receipt.json</code> (also in <code>attribution.json</code>): <code>named</code> or <code>candidate</code>.</li><li><strong>Build ID:</strong> <code>whodid --version</code> prints <code>whodid/&lt;build ID&gt;</code>; the same value is <code>receipt.json</code> -&gt; <code>build_id</code>. <code>--version</code> prints the build ID from 0.3.1.</li></ul>
+<p><strong>Unredacted receipt warning:</strong> an unredacted <code>receipt.json</code> can expose your AWS account ID through file names in its input manifest, and real role names through scope fields (<code>exclude_roles</code>, <code>excluded_by_role</code>), <code>warnings</code> and <code>unmatched_roles</code>. An unredacted <code>--out</code> directory also holds <code>events.normalised.jsonl</code>, <code>agents.yml</code> and <code>.whodid-run.json</code> (a local path); do not zip or upload the directory unless it came from <code>--redact</code>. Review or redact before sharing; if in doubt, share only the SHA-256 values.</p>
 <p>Do not include raw exports, account IDs, ARNs, session names, object keys, credentials or customer data in a public post. <code>bundle.json</code> contains counts, hashes and event names and omits role names, ARNs, session names, object keys and account IDs; inspect it before sharing. If role names are sensitive, run with <code>--redact</code> and share the redacted report lines; ASFF cannot be combined with <code>--redact</code>.</p>
 <h2>Links</h2>
-<ul><li><a href="method.html">Method and definitions</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="https://github.com/rakkus20/agent-whodid/discussions">GitHub Discussions</a></li></ul>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="https://github.com/rakkus20/agent-whodid/discussions/6">&quot;I ran it&quot; Discussion #6</a></li></ul>
 </main>
 <footer class="site-footer">
   <div class="site-footer-inner">

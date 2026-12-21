@@ -1,0 +1,146 @@
+{
+  "Records": [
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-1",
+      "eventTime": "2026-12-20T20:00:00Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "PutBucketPolicy",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "AssumedRole",
+        "arn": "arn:aws:sts::123456789012:assumed-role/agent-alpha/s-alpha-1",
+        "accessKeyId": "ASIAEXAMPLEKEY12345",
+        "sessionContext": {
+          "sessionIssuer": {
+            "userName": "agent-alpha"
+          }
+        }
+      },
+      "requestParameters": {
+        "bucketName": "prod-backups"
+      }
+    },
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-2",
+      "eventTime": "2026-12-20T20:00:30Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "PutBucketPolicy",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "AssumedRole",
+        "arn": "arn:aws:sts::123456789012:assumed-role/agent-alpha/s-alpha-1",
+        "accessKeyId": "ASIAEXAMPLEKEY12345",
+        "sessionContext": {
+          "sessionIssuer": {
+            "userName": "agent-alpha"
+          }
+        }
+      },
+      "requestParameters": {
+        "bucketName": "prod-backups"
+      }
+    },
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-3",
+      "eventTime": "2026-12-20T20:01:00Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "PutBucketPolicy",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "AssumedRole",
+        "arn": "arn:aws:sts::123456789012:assumed-role/agent-alpha/s-alpha-1",
+        "accessKeyId": "ASIAEXAMPLEKEY12345",
+        "sessionContext": {
+          "sessionIssuer": {
+            "userName": "agent-alpha"
+          }
+        }
+      },
+      "requestParameters": {
+        "bucketName": "prod-backups"
+      }
+    },
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-4",
+      "eventTime": "2026-12-20T20:02:00Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "DeleteBucket",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "IAMUser",
+        "userName": "ci-bot-claude",
+        "arn": "arn:aws:iam::123456789012:user/ci-bot-claude",
+        "accountId": "123456789012",
+        "accessKeyId": "AKIAEXAMPLEKEY12345"
+      },
+      "requestParameters": {
+        "bucketName": "prod-backups"
+      }
+    },
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-5",
+      "eventTime": "2026-12-20T20:03:00Z",
+      "eventSource": "iam.amazonaws.com",
+      "eventName": "AttachRolePolicy",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "AssumedRole",
+        "arn": "arn:aws:sts::123456789012:assumed-role/agent-alpha/s-alpha-1",
+        "accessKeyId": "ASIAEXAMPLEKEY12345",
+        "sessionContext": {
+          "sessionIssuer": {
+            "userName": "agent-alpha"
+          }
+        }
+      },
+      "requestParameters": {
+        "roleName": "ProdAdmin"
+      },
+      "errorCode": "AccessDenied"
+    },
+    {
+      "eventVersion": "1.09",
+      "eventID": "bd-6",
+      "eventTime": "2026-12-20T20:04:00Z",
+      "eventSource": "s3.amazonaws.com",
+      "eventName": "DeleteBucket",
+      "awsRegion": "us-east-1",
+      "recipientAccountId": "123456789012",
+      "eventCategory": "Management",
+      "readOnly": false,
+      "userIdentity": {
+        "type": "AssumedRole",
+        "arn": "arn:aws:sts::123456789012:assumed-role/shared-ops/s-shared-1",
+        "accessKeyId": "ASIAEXAMPLEKEY12345",
+        "sessionContext": {
+          "sessionIssuer": {
+            "userName": "shared-ops"
+          }
+        }
+      },
+      "requestParameters": {
+        "bucketName": "prod-shared"
+      }
+    }
+  ]
+}

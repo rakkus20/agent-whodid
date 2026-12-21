@@ -28,7 +28,7 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
 > alternative (`python -m pip install -e .`); the sdist and wheel are built from the release tag.
 >
-> Current PyPI release: **0.3.0**. This source tree adds the `lookup-events` input and windowed commands.
+> PyPI release status and notes: [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md).
 >
 > If you use `uv`, the synthetic demo can be run without a separate install:
 >
@@ -102,8 +102,10 @@ and `verify` replays it. Events outside the window are outside the view.
 removal**; attribution and coverage use the normalised event set.
 
 `--format asff` adds `findings.asff.json`: a JSON array of AWS Security Hub ASFF
-findings (SchemaVersion `2018-10-08`) with one finding per unattributed non-human
-mutating management event in the view. The output is shaped to the documented
+findings (SchemaVersion `2018-10-08`). Findings cover every unattributed non-human
+mutating management event in the view (with its reason text) and attributed delete,
+permission or protection actions. Severity follows mutation class: delete **HIGH**, permission
+**MEDIUM**, other **INFORMATIONAL**. The output is shaped to the documented
 required fields; it is **not validated by Security Hub** here. Import is a
 customer-side step and is not a single-command import: Security Hub's
 `BatchImportFindings` accepts at most **100 findings per call**, so split larger
@@ -125,8 +127,14 @@ then three findings:
 
 1. A shared role carrying most non-human mutations.
 2. Destructive actions with no named-agent attribution — **named-agent mode only**; suppressed in candidate mode because it would be a tautology.
-3. Non-human IAM/permission changes.
+3. Non-human IAM, permission and protection changes.
 
+Then a **Non-human actions** section lists non-human deletes and permission or
+protection changes by agent, session, resource and attribution reason (attributed
+or e.g. `shared_role`); in candidate mode it shows a one-line delete/permission
+count. It also lists access-denied mutating attempts outside coverage and a count
+of other failed mutating attempts. Access-denied attempts are listed in the report only and are not emitted as ASFF findings. **Resource** is populated only for
+S3 bucket calls (`bucketName`); IAM, KMS, EC2, Lambda and other calls show `—`.
 Then an attribution-by-role table, the reason breakdown, and a five-step fix list.
 
 ## Scope and redaction
@@ -140,9 +148,11 @@ whodid analyze export.json --agents agents.yml --exclude-role SharedOps --out ou
 ```
 
 The report always shows **scoped** and **whole-export** numbers together.
-`--redact` replaces role names with stable aliases in the report, bundle and
-receipt, so a run can be shared without the real identities. The real
-`agents.yml` stays local and is never copied into a redacted output.
+`--redact` replaces role and session names with stable aliases in the report,
+bundle and receipt, and replaces action resources with `—` in the report, so
+a run can be shared without those identities. Synthetic IAM-user sessions
+(`none` or a key-type fallback such as `AKIA`/`ASIA`) are not added as alias keys. The real `agents.yml`
+stays local and is never copied into a redacted output.
 
 ---
 
@@ -169,6 +179,12 @@ first four characters. The file is never refused for containing them.
 - **Coverage is arithmetic over the records supplied.** It is not a safety, security or compliance claim.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
+- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using the access-key type (`AKIA`/`ASIA`, or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. A listed IAM user's access keys count as that agent even if another person uses them. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
+- **Non-human actions need `--agents`.** Without a role list, candidate mode shows a one-line delete/permission count and a denied-attempt count, with no per-agent rows.
+- **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
+- **ASFF re-imports:** findings set `CreatedAt` and `UpdatedAt` to the event time; Security Hub may ignore a changed title or severity when an existing finding `Id` is re-imported unless `UpdatedAt` is newer. Verify before relying on re-import.
+- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word or a number can alter that text. 
+- **Risk table is curated, not complete.** The explicit IAM/permission/protection table covers common high-risk calls; other mutating names fall through to the prefix rules and their default class.
 
 ---
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from . import reversibility
 
 import html as _html
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -13,12 +14,23 @@ def _pct(n: int, d: int) -> str:
     return "%.2f%%" % (100.0 * n / d) if d else "0.00%"
 
 
+ACCESS_DENIED_CODES = {"AccessDenied", "AccessDeniedException",
+                       "UnauthorizedOperation", "Client.UnauthorizedOperation"}
+
+
+def _is_access_denied(code) -> bool:
+    c = str(code or "")
+    return c in ACCESS_DENIED_CODES or bool(re.search(r"Unauthorized[A-Za-z]*$", c))
+
+
 def build(attribution: dict, coverage: dict, events: list, scope: dict | None = None) -> dict:
     reasons = attribution.get("reasons_by_event") or {}
     by_role: dict = {}
     destructive = []
     perms = []
     for e in events:
+        if e.get("event_class", "management") != "management":
+            continue
         if not e["is_mutating"] or e["error_code"]:
             continue
         p = e["principal"]
@@ -77,7 +89,9 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
                                  for e in destructive})
         role_list = ", ".join(roles_involved[:5])
         findings.append({
-            "title": f"{len(destructive)} destructive actions ran under roles not listed in agents.yml",
+            "title": (f"{len(destructive)} destructive action"
+                      + ("" if len(destructive) == 1 else "s")
+                      + " could not be attributed to one named agent"),
             "detail": ("Delete/Terminate calls came through sessions that role/session attribution "
                        "cannot tie to one named agent. Roles involved: "
                        + role_list + ". If those roles include your own test kit, the finding is "
@@ -87,12 +101,12 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         })
     if perms:
         findings.append({
-            "title": f"{len(perms)} non-human IAM/permission changes",
-            "detail": "Permission changes by non-human principals are the highest-blast-radius category "
-                      "and the first place to require a per-agent role.",
+            "title": f"{len(perms)} non-human IAM, permission and protection changes",
+            "detail": "These include IAM, resource-policy, sharing and audit/protection settings, so some entries "
+                      "(for example enabling versioning) may be benign. Review the list.",
             "evidence": ", ".join(sorted({e["event_name"] for e in perms})[:5]),
         })
-    while len(findings) < 3:
+    if len(findings) < 3:
         findings.append({
             "title": "No additional finding in this export",
             "detail": ("The remaining categories were clean or out of scope for this export "
@@ -100,6 +114,73 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             "evidence": "n/a",
         })
 
+    agent_actions = []
+    agent_actions_candidate_count = 0
+    denied_attempts = []
+    other_failed_attempts = 0
+    denied_unlisted = 0
+    denied_candidate_count = 0
+    listed_roles = set(attribution.get("agent_roles") or [])
+    candidate_mode = attribution.get("mode") == "candidate"
+    for e in events:
+        p = e.get("principal") or {}
+        if p.get("is_human"):
+            continue
+        if e.get("event_class", "management") != "management":
+            continue
+        role = p.get("role_name") or p.get("type") or "unknown"
+        session = p.get("session_name") or "none"
+        action = {
+            "role": role,
+            "session": session,
+            "event_name": e.get("event_name", ""),
+            "event_source": e.get("event_source", ""),
+            "resource": e.get("resource", ""),
+            "event_time": e.get("event_time", ""),
+        }
+        if e.get("error_code"):
+            if p.get("is_service"):
+                continue
+            attempted = e.get("attempted_mutation_class")
+            if attempted:
+                if _is_access_denied(e.get("error_code")):
+                    if candidate_mode:
+                        denied_candidate_count += 1
+                    elif role in listed_roles:
+                        item = dict(action)
+                        item["mutation_class"] = attempted
+                        item["error_code"] = e.get("error_code")
+                        denied_attempts.append(item)
+                    else:
+                        denied_unlisted += 1
+                else:
+                    other_failed_attempts += 1
+            continue
+        if not e.get("is_mutating"):
+            continue
+        if e.get("mutation_class") not in ("delete", "permission"):
+            continue
+        if candidate_mode:
+            agent_actions_candidate_count += 1
+            continue
+        reason = ("service_linked" if p.get("is_service")
+                  else reasons.get(e.get("event_id"), "unknown"))
+        item = dict(action)
+        item["mutation_class"] = e.get("mutation_class")
+        item["reason"] = reason
+        agent_actions.append(item)
+    agent_actions.sort(key=lambda x: (0 if x["role"] in listed_roles else 1,
+                                     0 if x.get("mutation_class") == "delete" else 1,
+                                     x["role"], x["session"], x["event_time"], x["event_name"]))
+    hidden_actions = agent_actions[50:]
+    agent_actions_hidden = Counter((x.get("reason") or "unknown",
+                                    x.get("mutation_class") or "unknown")
+                                   for x in hidden_actions)
+    agent_actions_more = len(hidden_actions)
+    agent_actions = agent_actions[:50]
+    denied_attempts.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
+    denied_more = max(0, len(denied_attempts) - 50)
+    denied_attempts = denied_attempts[:50]
     return {
         "scope": scope,
         "attribution": attribution,
@@ -108,6 +189,16 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "by_role": sorted(by_role.values(), key=lambda r: -r["events"]),
         "destructive_unattributed": len(destructive),
         "permission_changes": len(perms),
+        "agent_actions": agent_actions,
+        "agent_actions_more": agent_actions_more,
+        "agent_actions_hidden": agent_actions_hidden,
+        "agent_actions_candidate_count": agent_actions_candidate_count,
+        "in_scope_error_events": sum(1 for e in events if e.get("error_code")),
+        "denied_attempts": denied_attempts,
+        "denied_more": denied_more,
+        "denied_unlisted": denied_unlisted,
+        "denied_candidate_count": denied_candidate_count,
+        "other_failed_attempts": other_failed_attempts,
         "invertibility": reversibility.summarize(attribution, events),
     }
 
@@ -325,12 +416,14 @@ def _asff_md(info: dict) -> list:
     if n:
         body = (f"`{info.get('file')}` contains **{n}** ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion `{info.get('schema_version')}`) for AWS "
-                "Security Hub. One finding is emitted per unattributed non-human mutating "
-                "management event.")
+                "Security Hub. Findings cover unattributed non-human mutating management "
+                "events and attributed delete, permission or protection actions; severity by mutation class: "
+                "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
+                "their reason text.")
     else:
         body = (f"`{info.get('file')}` is an empty ASFF array (SchemaVersion "
-                f"`{info.get('schema_version')}`): no unattributed non-human mutating management "
-                "events in scope.")
+                f"`{info.get('schema_version')}`): no unattributed management events and no "
+                "attributed delete, permission or protection actions in scope.")
     return ["## Security Hub ASFF", "", body, "",
             "Import is a customer-side step and is not a single-command import. Security Hub's "
             "BatchImportFindings accepts at most 100 findings per call, so split larger arrays "
@@ -338,8 +431,8 @@ def _asff_md(info: dict) -> list:
             "by the finding's ProductArn and AwsAccountId. The output is shaped to the documented "
             "required ASFF fields and is not validated by Security Hub; whodid makes no AWS call. "
             "ASFF requires `--agents` (named mode) and cannot be combined with `--redact`. "
-            "Findings include `service_linked` unattributed events and cover every unattributed "
-            "non-human mutating management event in scope.", ""]
+            "Findings include `service_linked` unattributed events, cover every unattributed "
+            "non-human mutating management event in scope, and include attributed delete, permission or protection actions.", ""]
 
 
 def _asff_html(info: dict) -> str:
@@ -348,12 +441,14 @@ def _asff_html(info: dict) -> str:
     if n:
         body = (f"<code>{esc(str(info.get('file')))}</code> contains <b>{n}</b> ASFF finding"
                 f"{'s' if n != 1 else ''} (SchemaVersion <code>{esc(str(info.get('schema_version')))}</code>) "
-                "for AWS Security Hub. One finding is emitted per unattributed non-human mutating "
-                "management event.")
+                "for AWS Security Hub. Findings cover unattributed non-human mutating management "
+                "events and attributed delete, permission or protection actions; severity by mutation class: "
+                "delete HIGH, permission MEDIUM, other INFORMATIONAL. Unattributed findings keep "
+                "their reason text.")
     else:
         body = (f"<code>{esc(str(info.get('file')))}</code> is an empty ASFF array (SchemaVersion "
-                f"<code>{esc(str(info.get('schema_version')))}</code>): no unattributed non-human "
-                "mutating management events in scope.")
+                f"<code>{esc(str(info.get('schema_version')))}</code>): no unattributed management "
+                "events and no attributed delete, permission or protection actions in scope.")
     return f"""
 <h2>Security Hub ASFF</h2>
 <p>{body}</p>
@@ -364,6 +459,139 @@ ProductArn and AwsAccountId. The output is shaped to the documented required ASF
 is not validated by Security Hub; whodid makes no AWS call. ASFF requires <code>--agents</code>
 (named mode) and cannot be combined with <code>--redact</code>.</p>
 """
+
+
+def _role_header(ctx: dict, rows: list) -> str:
+    listed = set((ctx.get("attribution") or {}).get("agent_roles") or [])
+    return "Agent" if rows and all(x.get("role") in listed for x in rows) else "Principal"
+
+
+def _action_more_phrase(ctx: dict) -> str:
+    more = int(ctx.get("agent_actions_more") or 0)
+    hidden = ctx.get("agent_actions_hidden") or {}
+    hidden_count = sum(hidden.values()) if isinstance(hidden, dict) else 0
+    attributed = sum(n for (reason, _cls), n in hidden.items()
+                     if reason == "attributed") if isinstance(hidden, dict) else 0
+    all_attributed = hidden_count == more and more > 0 and attributed == more
+    label = "attributed action(s)" if all_attributed else "action(s)"
+    return f"{more} more {label} not shown."
+
+
+def _md_actions(ctx: dict) -> list:
+    actions = ctx.get("agent_actions") or []
+    actions_more = int(ctx.get("agent_actions_more") or 0)
+    candidate_actions = int(ctx.get("agent_actions_candidate_count") or 0)
+    denied = ctx.get("denied_attempts") or []
+    denied_more = int(ctx.get("denied_more") or 0)
+    denied_unlisted = int(ctx.get("denied_unlisted") or 0)
+    denied_candidate = int(ctx.get("denied_candidate_count") or 0)
+    other = int(ctx.get("other_failed_attempts") or 0)
+    if not (actions or actions_more or candidate_actions or denied or denied_more
+            or denied_unlisted or denied_candidate or other):
+        return []
+    out = ["## Non-human actions", ""]
+    if actions or actions_more or candidate_actions:
+        out += ["Deletes and permission or protection changes:", ""]
+    if actions:
+        header = _role_header(ctx, actions)
+        out += [f"| {header} | Session | Action | Resource | Attribution | Event time |",
+                "|---|---|---|---|---|---|"]
+        for x in actions:
+            out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
+                       f"{x['resource'] or '—'} | {x['reason']} | {x['event_time']} |")
+        out.append("")
+        if actions_more:
+            out += [_action_more_phrase(ctx), ""]
+    if candidate_actions:
+        out += [f"{candidate_actions} delete/permission event(s) in candidate mode (not listed).", ""]
+    if denied or denied_more or denied_unlisted or denied_candidate:
+        out += ["Access-denied mutating attempts (not in coverage):", ""]
+        if denied:
+            header = _role_header(ctx, denied)
+            out += [f"| {header} | Session | Attempted action | Resource | Error | Event time |",
+                    "|---|---|---|---|---|---|"]
+            for x in denied:
+                out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
+                           f"{x['resource'] or '—'} | {x['error_code']} | {x['event_time']} |")
+            out.append("")
+            if denied_more:
+                out += [f"{denied_more} more access-denied attempt(s) not shown.", ""]
+        if denied_unlisted:
+            word = "attempt" if denied_unlisted == 1 else "attempts"
+            out += [f"{denied_unlisted} denied {word} by roles not in agents.yml.", ""]
+        if denied_candidate:
+            out += [f"{denied_candidate} access-denied mutating attempt(s) in candidate mode "
+                    "(not listed, not in coverage).", ""]
+    if other:
+        out += [f"Other failed mutating attempts (not shown): {other}.", ""]
+    return out
+
+
+def _html_actions(ctx: dict) -> str:
+    actions = ctx.get("agent_actions") or []
+    actions_more = int(ctx.get("agent_actions_more") or 0)
+    candidate_actions = int(ctx.get("agent_actions_candidate_count") or 0)
+    denied = ctx.get("denied_attempts") or []
+    denied_more = int(ctx.get("denied_more") or 0)
+    denied_unlisted = int(ctx.get("denied_unlisted") or 0)
+    denied_candidate = int(ctx.get("denied_candidate_count") or 0)
+    other = int(ctx.get("other_failed_attempts") or 0)
+    if not (actions or actions_more or candidate_actions or denied or denied_more
+            or denied_unlisted or denied_candidate or other):
+        return ""
+    esc = _html.escape
+    parts = ["<h2>Non-human actions</h2>"]
+    if actions or actions_more or candidate_actions:
+        parts.append("<h3>Deletes and permission or protection changes</h3>")
+    if actions:
+        header = _role_header(ctx, actions)
+        rows = "".join(
+            f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
+            f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
+            f"<td>{esc(str(x['reason']))}</td>"
+            f"<td>{esc(str(x['event_time']))}</td></tr>" for x in actions)
+        parts.append(f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
+                     "<th>Resource</th><th>Attribution</th><th>Event time</th></tr></thead><tbody>"
+                     + rows + "</tbody></table>")
+        if actions_more:
+            parts.append(f"<p>{esc(_action_more_phrase(ctx))}</p>")
+    if candidate_actions:
+        parts.append(f"<p>{candidate_actions} delete/permission event(s) in candidate mode (not listed).</p>")
+    if denied or denied_more or denied_unlisted or denied_candidate:
+        parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>")
+        if denied:
+            header = _role_header(ctx, denied)
+            rows = "".join(
+                f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
+                f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
+                f"<td>{esc(str(x['error_code']))}</td><td>{esc(str(x['event_time']))}</td></tr>"
+                for x in denied)
+            parts.append(f"<table><thead><tr><th>{esc(header)}</th><th>Session</th>"
+                         "<th>Attempted action</th><th>Resource</th><th>Error</th>"
+                         "<th>Event time</th></tr></thead><tbody>"
+                         + rows + "</tbody></table>")
+            if denied_more:
+                parts.append(f"<p>{denied_more} more access-denied attempt(s) not shown.</p>")
+        if denied_unlisted:
+            word = "attempt" if denied_unlisted == 1 else "attempts"
+            parts.append(f"<p>{denied_unlisted} denied {word} by roles not in agents.yml.</p>")
+        if denied_candidate:
+            parts.append(f"<p>{denied_candidate} access-denied mutating attempt(s) in candidate mode "
+                         "(not listed, not in coverage).</p>")
+    if other:
+        parts.append(f"<p>Other failed mutating attempts (not shown): {other}.</p>")
+    return "\n".join(parts)
+
+
+def _context_sentence(a: dict, cov: dict, ctx: dict | None = None) -> str:
+    total = a.get("total_mutating", a.get("non_human_mutating", 0)) or 0
+    non_human = a.get("non_human_mutating", 0) or 0
+    human = max(0, int(total) - int(non_human))
+    errors = int(cov.get("excluded_error_events", 0) or 0)
+    if ctx is not None and ctx.get("scope") is not None and "in_scope_error_events" in ctx:
+        errors = int(ctx.get("in_scope_error_events") or 0)
+    return (f"Context: this headline excludes {human} human, IAM-user or federated mutating management "
+            f"event(s) and {errors} error event(s) of any kind.")
 
 
 def render_md(ctx: dict) -> str:
@@ -394,6 +622,8 @@ def render_md(ctx: dict) -> str:
                 f"Whole export: {we.get('attributed', 0)} of {w} = "
                 f"{float(we.get('coverage') or 0):.2%}.",
                 "",
+                f"*{_context_sentence(a, cov, ctx)}*",
+                "",
                 f"*Scoped run: the denominator is the {i} in-scope non-human mutating events. "
                 f"{max(0, w - i)} of the whole export's {w} non-human mutating events were excluded.*",
                 "",
@@ -405,6 +635,8 @@ def render_md(ctx: dict) -> str:
             lines += [
                 f"**{float(a['coverage']):.2%}** of mutating non-human management events were traceable "
                 f"to one named agent ({a['attributed_to_named_agent']} of {a['non_human_mutating']}).",
+                "",
+                f"*{_context_sentence(a, cov, ctx)}*",
                 "",
                 f"*Attribution by role and session. {a.get('candidate_role_count', 0)} role(s) in this "
                 f"export were not listed in `agents.yml` and cannot be attributed by name.*",
@@ -467,6 +699,7 @@ def render_md(ctx: dict) -> str:
     for i, f in enumerate(ctx["findings"], 1):
         lines += [f"### {i}. {f['title']}", "", f["detail"], "", f"*Evidence:* {f['evidence']}", ""]
 
+    lines += _md_actions(ctx)
     if ctx.get("invertibility"):
         lines += _invertibility_md(ctx["invertibility"])
     if ctx.get("asff"):
@@ -486,7 +719,7 @@ def render_md(ctx: dict) -> str:
     lines.append("")
 
     lines += ["## How to fix attribution", "",
-              "1. **One role per agent.** `agent-alpha` gets its own IAM role, not a shared operations role.",
+              "1. **One role per agent.** Give each agent its own IAM role, not a shared operations role.",
               "2. **One session name per run.** Use a meaningful session name; never reuse a pooled session.",
               "3. **No shared roles for agents.** If humans and agents share a role, the log cannot separate them.",
               "4. **Enable data events** for the services that matter (S3, DynamoDB, Lambda) on a trail.",
@@ -558,13 +791,15 @@ def render_html(ctx: dict) -> str:
             f'{float(a["coverage"]):.2%}.</b><br><b>Whole export: {we.get("attributed", 0)} of {w} = '
             f'{float(we.get("coverage") or 0):.2%}.</b></p>'
             f'<p class="sub">Scoped run: the denominator is the {i} in-scope non-human mutating events. '
-            f'{max(0, w - i)} of the whole export\'s {w} non-human mutating events were excluded.</p>')
+            f'{max(0, w - i)} of the whole export\'s {w} non-human mutating events were excluded.</p>'
+            f'<p class="sub">{esc(_context_sentence(a, cov, ctx))}</p>')
     elif named:
         number_block = (
             f'<p class="big">{float(a["coverage"]):.2%}</p>'
             f'<p class="sub">of mutating non-human management events traceable to one named agent'
             f' &mdash; {a["attributed_to_named_agent"]} of {a["non_human_mutating"]}.'
-            f' The denominator is all non-human mutating management events in this export, not only the roles in agents.yml.</p>')
+            f' The denominator is all non-human mutating management events in this export, not only the roles in agents.yml.</p>'
+            f'<p class="sub">{esc(_context_sentence(a, cov, ctx))}</p>')
     else:
         badge = '<p class="scope-badge">SCOPED CANDIDATE</p>' if sc_h else ""
         number_block = (
@@ -579,6 +814,7 @@ def render_html(ctx: dict) -> str:
     invert_html = _invertibility_html(ctx["invertibility"]) if ctx.get("invertibility") else ""
     window_html = _window_html(ctx["window"]) if ctx.get("window") else ""
     asff_html = _asff_html(ctx["asff"]) if ctx.get("asff") else ""
+    actions_html = _html_actions(ctx)
     mode_banner = ("" if a["mode"] == "named" else
                    '<p class="warn">Candidate mode: no <code>agents.yml</code>. No named coverage is computed. The roles below are candidates; supply an agent list to turn this into a named number.</p>')
     role_header = "Named attributed" if named else "Named attributed (n/a)"
@@ -627,6 +863,7 @@ footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid va
 
 <h2>Findings</h2>
 {findings_html}
+{actions_html}
 {invert_html}
 {asff_html}
 <h2>Attribution by role</h2>
@@ -641,7 +878,7 @@ footer{{margin-top:40px;color:var(--mute);font-size:13px;border-top:1px solid va
 
 <h2>How to fix attribution</h2>
 <ol>
-<li><b>One role per agent.</b> Give <code>agent-alpha</code> its own IAM role, not a shared operations role.</li>
+<li><b>One role per agent.</b> Give each agent its own IAM role, not a shared operations role.</li>
 <li><b>One session name per run.</b> Never reuse a pooled session.</li>
 <li><b>No shared roles for agents.</b> If humans and agents share a role, the log cannot separate them.</li>
 <li><b>Enable data events</b> for S3, DynamoDB and Lambda on a trail.</li>
