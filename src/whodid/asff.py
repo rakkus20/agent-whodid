@@ -83,7 +83,7 @@ def build_findings(attribution: dict, events: list) -> list:
         key = f"{event_id}|{account}|{region}"
         severity = SEVERITY_BY_CLASS.get(mutation_class, "INFORMATIONAL")
         hedge = (" Some permission or protection changes (for example enabling versioning) "
-                 "may be benign." if mutation_class != "delete" else "")
+                 "may be benign." if mutation_class == "permission" else "")
         if is_attributed:
             label = "delete" if mutation_class == "delete" else "permission or protection change"
             title = f"whodid: attributed agent {label}: {event_name}"

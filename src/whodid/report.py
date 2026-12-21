@@ -124,7 +124,7 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
     candidate_mode = attribution.get("mode") == "candidate"
     for e in events:
         p = e.get("principal") or {}
-        if p.get("is_human") or p.get("is_service"):
+        if p.get("is_human"):
             continue
         if e.get("event_class", "management") != "management":
             continue
@@ -139,6 +139,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             "event_time": e.get("event_time", ""),
         }
         if e.get("error_code"):
+            if p.get("is_service"):
+                continue
             attempted = e.get("attempted_mutation_class")
             if attempted:
                 if _is_access_denied(e.get("error_code")):
@@ -161,7 +163,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         if candidate_mode:
             agent_actions_candidate_count += 1
             continue
-        reason = reasons.get(e.get("event_id"), "unknown")
+        reason = ("service_linked" if p.get("is_service")
+                  else reasons.get(e.get("event_id"), "unknown"))
         item = dict(action)
         item["mutation_class"] = e.get("mutation_class")
         item["reason"] = reason

@@ -31,7 +31,7 @@ ACCESS_KEY_RE = re.compile(r"^(ASIA|AKIA|AIDA|AROA)")
 # principal id must not be mistaken for a secret value and destroy the session.
 IDENTITY_VALUE_KEYS = {
     "arn", "principalid", "username", "accesskeyid", "accountid",
-    "recipientaccountid", "invokedby", "sourceidentity",
+    "recipientaccountid", "invokedby", "sourceidentity", "bucketname",
 }
 
 
@@ -195,7 +195,7 @@ def principal_of(ev: dict, agent_roles=None) -> dict:
         role_name = ui.get("userName", "") or ""
         if role_name in listed:
             # A listed IAM user is an agent role. Use a non-secret effective session
-            # from the access-key prefix; an absent key becomes "none".
+            # from the access-key type; an absent key becomes "none".
             listed_iam_agent = True
             key = str(ui.get("accessKeyId") or "")
             session_name = key[:4] if len(key) >= 4 else (key or "none")
@@ -473,7 +473,7 @@ def normalise(records: list, meta: dict | None = None, manifest: dict | None = N
                           and e["principal"].get("role_name")})
     if iam_matched:
         warnings.append(f"{len(iam_matched)} listed name(s) matched IAM users: "
-                        "user-level attribution, session = key prefix")
+                        "user-level attribution, session = key type (AKIA/ASIA)")
 
     coverage = {
         "window": {

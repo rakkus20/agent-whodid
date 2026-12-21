@@ -25,6 +25,7 @@ PY = sys.executable
 sys.path.insert(0, str(SRC))
 
 import whodid  # noqa: E402
+from whodid import BUILD_ID, __version__  # noqa: E402
 from whodid import attribution as attr  # noqa: E402
 from whodid import asff  # noqa: E402
 from whodid import parse as parser  # noqa: E402
@@ -218,7 +219,7 @@ class PackagingTests(unittest.TestCase):
             if script.exists():
                 ver = run([str(script), "--version"])
                 self.assertEqual(ver.returncode, 0, ver.stderr)
-                self.assertIn(f"whodid/{whodid.BUILD_ID}", ver.stdout)
+                self.assertIn(f"whodid/{BUILD_ID}", ver.stdout)
 
 
 
@@ -366,6 +367,7 @@ class WindowAndAsffTests(unittest.TestCase):
             info = by_severity["INFORMATIONAL"]
             high = by_severity["HIGH"]
             self.assertEqual(info["ProductFields"]["whodid_reason"], "shared_role")
+            self.assertNotIn("may be benign", info["Description"])
             self.assertEqual(info["ProductFields"]["whodid_event_source"], "s3.amazonaws.com")
             # The finding Id is independent of the generator/version.
             self.assertEqual(info["Id"],
@@ -544,7 +546,7 @@ class V031CorrectnessTests(unittest.TestCase):
             self.assertEqual(a["coverage"], "0.8000")
             self.assertEqual(a["reason_counts"].get("shared_role"), 1)
             md = (out / "report.md").read_text(encoding="utf-8")
-            self.assertIn("1 listed name(s) matched IAM users: user-level attribution, session = key prefix", md)
+            self.assertIn("1 listed name(s) matched IAM users: user-level attribution, session = key type (AKIA/ASIA)", md)
             html = (out / "report.html").read_text(encoding="utf-8")
             self.assertIn("## Non-human actions", md)
             self.assertIn("Deletes and permission or protection changes", md)
@@ -576,6 +578,7 @@ class V031CorrectnessTests(unittest.TestCase):
             medium = next(f for f in findings if f["Severity"]["Label"] == "MEDIUM")
             self.assertIn("permission or protection change", medium["Title"])
             self.assertNotIn("high-risk change", medium["Title"])
+            self.assertIn("may be benign", medium["Description"])
             shared_high = next(f for f in findings if f["Severity"]["Label"] == "HIGH"
                                and f["ProductFields"].get("whodid_reason") == "shared_role")
             self.assertIn("not attributable", shared_high["Title"].lower())
@@ -695,11 +698,12 @@ class V031CorrectnessTests(unittest.TestCase):
     def test_redaction_keeps_40_char_role_in_identity_fields(self):
         role = "R" * 40
         session = "S" * 40
+        bucket = "B" * 40
         ev = {"eventVersion": "1.09", "eventID": "long-role",
               "eventTime": "2026-12-20T00:00:00Z", "eventSource": "s3.amazonaws.com",
               "eventName": "PutObject", "awsRegion": "us-east-1",
               "recipientAccountId": "123456789012", "eventCategory": "Management",
-              "readOnly": False,
+              "readOnly": False, "requestParameters": {"bucketName": bucket},
               "userIdentity": {"type": "AssumedRole",
                                "arn": f"arn:aws:sts::123456789012:assumed-role/{role}/{session}",
                                "principalId": f"AROAYOIPCKO4BEQWCWPQT:{session}",
@@ -708,6 +712,7 @@ class V031CorrectnessTests(unittest.TestCase):
         principal = parsed["events"][0]["principal"]
         self.assertEqual(principal["role_name"], role)
         self.assertEqual(principal["session_name"], session)
+        self.assertEqual(parsed["events"][0]["resource"], bucket)
 
     def test_single_placeholder_and_headline_context(self):
         attr_doc = {"mode": "named", "named_coverage_available": True,
@@ -1120,6 +1125,46 @@ class V031CorrectnessTests(unittest.TestCase):
         self.assertIn("5 more action(s) not shown.", html)
         self.assertNotIn("5 more attributed action(s) not shown.", md)
         self.assertNotIn("5 more attributed action(s) not shown.", html)
+
+
+
+    def test_service_linked_delete_in_action_table_and_asff(self):
+        ev = {"event_id": "svc1", "event_name": "DeleteBucket",
+              "event_source": "s3.amazonaws.com", "event_time": "2026-12-20T20:00:00Z",
+              "account_id": "123456789012", "aws_region": "us-east-1",
+              "mutation_class": "delete", "is_mutating": True, "error_code": None,
+              "event_class": "management", "resource": "bucket",
+              "principal": {"role_name": "s3.amazonaws.com", "session_name": "none",
+                            "is_human": False, "is_service": True}}
+        attr_doc = {"mode": "named", "named_coverage_available": True, "coverage": "0.0000",
+                    "attributed_to_named_agent": 0, "non_human_mutating": 1,
+                    "total_mutating": 1, "candidate_role_count": 0,
+                    "reason_counts": {"service_linked": 1},
+                    "reasons_by_event": {"svc1": "service_linked"},
+                    "candidate_roles": [], "agent_roles": ["agent-alpha"]}
+        cov = {"data_events": {"present": True}, "warnings": [], "limitations": [],
+               "window": {}, "regions": ["us-east-1"], "management_events": {"complete": True},
+               "excluded_error_events": 0}
+        ctx = reporter.build(attr_doc, cov, [ev])
+        self.assertEqual(len(ctx["agent_actions"]), 1)
+        self.assertEqual(ctx["agent_actions"][0]["reason"], "service_linked")
+        candidate = dict(attr_doc, mode="candidate", named_coverage_available=False,
+                         coverage=None, agent_roles=[], attributed_to_named_agent=0)
+        self.assertEqual(reporter.build(candidate, cov, [ev])["agent_actions_candidate_count"], 1)
+        findings = asff.build_findings(attr_doc, [ev])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["Severity"]["Label"], "HIGH")
+        self.assertEqual(findings[0]["ProductFields"]["whodid_reason"], "service_linked")
+
+    def test_version_output_and_discussion_hint(self):
+        v = whodid("--version")
+        self.assertEqual(v.returncode, 0, v.stdout + v.stderr)
+        self.assertIn(f"whodid/{BUILD_ID}", v.stdout)
+        with tempfile.TemporaryDirectory() as d:
+            r = whodid("analyze", str(self.BAD_TRAIL), "--agents", str(self.BAD_AGENTS),
+                       "--out", str(Path(d) / "h"))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("https://github.com/rakkus20/agent-whodid/discussions/6", r.stderr)
 
 
 if __name__ == "__main__":

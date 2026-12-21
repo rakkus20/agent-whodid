@@ -133,7 +133,7 @@ Then a **Non-human actions** section lists non-human deletes and permission or
 protection changes by agent, session, resource and attribution reason (attributed
 or e.g. `shared_role`); in candidate mode it shows a one-line delete/permission
 count. It also lists access-denied mutating attempts outside coverage and a count
-of other failed mutating attempts. **Resource** is populated only for
+of other failed mutating attempts. Access-denied attempts are listed in the report only and are not emitted as ASFF findings. **Resource** is populated only for
 S3 bucket calls (`bucketName`); IAM, KMS, EC2, Lambda and other calls show `—`.
 Then an attribution-by-role table, the reason breakdown, and a five-step fix list.
 
@@ -151,7 +151,7 @@ The report always shows **scoped** and **whole-export** numbers together.
 `--redact` replaces role and session names with stable aliases in the report,
 bundle and receipt, and replaces action resources with `—` in the report, so
 a run can be shared without those identities. Synthetic IAM-user sessions
-(`none` or an access-key prefix) are not added as alias keys. The real `agents.yml`
+(`none` or a key-type fallback such as `AKIA`/`ASIA`) are not added as alias keys. The real `agents.yml`
 stays local and is never copied into a redacted output.
 
 ---
@@ -179,11 +179,11 @@ first four characters. The file is never refused for containing them.
 - **Coverage is arithmetic over the records supplied.** It is not a safety, security or compliance claim.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
-- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. A listed IAM user's access keys count as that agent even if another person uses them. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
+- **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using the access-key type (`AKIA`/`ASIA`, or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. A listed IAM user's access keys count as that agent even if another person uses them. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
 - **Non-human actions need `--agents`.** Without a role list, candidate mode shows a one-line delete/permission count and a denied-attempt count, with no per-agent rows.
 - **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
 - **ASFF re-imports:** findings set `CreatedAt` and `UpdatedAt` to the event time; Security Hub may ignore a changed title or severity when an existing finding `Id` is re-imported unless `UpdatedAt` is newer. Verify before relying on re-import.
-- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text.
+- **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text. 
 - **Risk table is curated, not complete.** The explicit IAM/permission/protection table covers common high-risk calls; other mutating names fall through to the prefix rules and their default class.
 
 ---
