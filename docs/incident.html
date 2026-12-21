@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incident view — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>When an AI agent changed something in AWS: the incident view, once you have the export</h1>
+<p><strong>whodid counts non-human mutations. Non-human does not mean AI agent.</strong></p>
+<p><strong>whodid is a local, read-only CLI.</strong> It reads a CloudTrail export you supply and starts from the account log: it lists non-human mutations that cannot be attributed to a named agent from the log alone. It makes no AWS calls, opens no network connection, and does not upload your export. Management events; not a complete record.</p>
+<p>This page is for the short view during an incident. It is not a substitute for your incident-response process, legal holds, backup or AWS support.</p>
+<h2>Get the export</h2>
+<ol><li><strong>Your process may require preserving the relevant CloudTrail event history and recording the account, region, window and export time.</strong> Retention is finite and managed by you.</li><li><strong>Export the window you need.</strong> Your process may require exporting it through your normal CloudTrail path to a local file or directory. The console Event history download is CSV or JSON; whodid reads JSON, JSONL and <code>.json.gz</code> files and does not parse CSV, so choose the JSON download or a trail log archive. Your process may call for keeping the original files unchanged.</li><li><strong>Remember who does what.</strong> whodid does not call AWS, does not create or change resources, and does not preserve logs or create a legal hold. It is not a preservation tool.</li></ol>
+<p><strong>whodid output.</strong> whodid writes a local receipt and input manifest; the receipt is unanchored and is not proof that the underlying logs are true.</p>
+<h2>Run the 2-hour view</h2>
+<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.0&quot;
+whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
+whodid verify ./incident-view</code></pre>
+<p><code>incident --since 2h</code> is a preset window over the supplied export. The window ends at the export's latest <code>eventTime</code>, and both ends are inclusive. There is no explicit anchor or <code>--until</code> flag in v0.3.0: if you need a particular period, export records up to the period end (or use a different positive <code>--since</code> duration). The window is not anchored to wall-clock time.</p>
+<p><code>--agents</code> points at your local list of named agent role names. Without it, whodid runs in candidate mode, lists the distinct non-human roles, and prints no percentage.</p>
+<h2>What to read</h2>
+<ul><li><strong>The number:</strong> how many non-human mutating management events were attributed to a named agent by declared role, out of the non-human mutating management events in the window. Scoped runs show the whole-window number beside the scoped one.</li><li><strong>Why events were not attributed:</strong> <code>shared_role</code>, <code>shared_session</code>, <code>unknown_principal</code>, <code>service_linked</code>, <code>no_session</code>, and <code>candidate</code> in candidate mode.</li><li><strong>The role and session table:</strong> which principals carry the mutations.</li><li><strong>The window block:</strong> the anchor, start, end and event counts. Window counts are raw records before duplicate-ID removal; attribution uses the normalised event set.</li><li><strong>Limits:</strong> what the export cannot show. Management events are not a complete record.</li></ul>
+<p>Attributed means the role is listed in <code>agents.yml</code> and no sibling-session fan-out was flagged. It does not verify that the agent performed the action.</p>
+<p>The report answers what the supplied export can tie to named agents. It does not determine intent, business impact, data-plane effects, endpoint activity or whether a person authorised an action.</p>
+<h2>If you use Security Hub CSPM</h2>
+<pre><code class="language-bash">whodid incident ./export.json --agents ./agents.yml --since 2h --format asff --out ./incident-view</code></pre>
+<p>This adds <code>findings.asff.json</code>, a JSON array shaped to the documented ASFF required fields. It is <strong>not</strong> a Security Hub CSPM submission and is <strong>not validated by Security Hub CSPM</strong> here. BatchImportFindings accepts at most 100 findings per call, so split larger arrays; import each chunk in the region and AWS account named by <code>ProductArn</code> and <code>AwsAccountId</code>. ASFF output requires <code>--agents</code> (named mode) and cannot be combined with <code>--redact</code>. whodid makes no AWS call.</p>
+<h2>Share with responders</h2>
+<p>Use your normal private channel. Do not post raw exports, account IDs, ARNs, session names, object keys or customer data in public threads. Useful shareable outputs:</p>
+<ul><li><code>bundle.json</code> — counts, hashes and event names; it omits role names, ARNs, session names, object keys and account IDs; inspect it before sending;</li><li>the receipt input SHA-256 and report lines requested in <a href="i-ran-it.html"><code>i-ran-it.html</code></a>;</li><li>a redacted report from <code>--redact</code> when role names cannot be shared.</li></ul>
+<p>Redaction replaces role names with stable aliases and avoids copying the local <code>agents.yml</code> into the redacted run. It is a sharing aid, not a guarantee about every field. Inspect what you send.</p>
+<h2>Limits</h2>
+<ul><li><strong>Window:</strong> 2h is a preset value; change <code>--since</code> when the incident needs a different slice. The anchor is the export's latest eventTime, not wall-clock time.</li><li><strong>CloudTrail delivery lag:</strong> CloudTrail delivery lag means the export's latest <code>eventTime</code> may precede the incident end. Check the anchor against your incident time.</li><li><strong>Management events; not a complete record.</strong> Data events are reported separately when present and do not enter the management denominator.</li><li><strong>Attribution depends on roles and sessions.</strong> Shared roles and sessions reduce attribution. The 60-second fan-out rule is a heuristic and can be evaded.</li><li><strong>Principals classed as human (including IAM users, even when used by automation) are outside the denominator.</strong> Root, federated and SSO principals are classed human.</li><li><strong>No live view.</strong> whodid reads a local export; it does not watch the account, call AWS, preserve logs, prevent changes or perform remediation.</li><li><strong>The receipt is local and unanchored.</strong> <code>verify</code> checks edits to artifacts; it does not establish that the underlying logs are true, and it is not a cryptographic signature.</li><li><strong>Local host risk.</strong> A compromised machine can alter the tool, its input or its output. Run on a trusted host and keep the export under your controls.</li><li><strong>ASFF:</strong> shaped to the required fields, not Security Hub CSPM validated or submitted; importing is a customer-side step.</li><li><strong>Not legal advice.</strong> Preservation, spoliation and incident-response obligations are your process and your advisers' call.</li></ul>
+<h2>Links</h2>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="proof.html">What the two real exports showed</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="i-ran-it.html">I ran it: report template</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>I ran it: report template — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>I ran it — report template</h1>
+<p>Use this template in the GitHub Discussions "I ran it" thread: <a href="https://github.com/rakkus20/agent-whodid/discussions">https://github.com/rakkus20/agent-whodid/discussions</a>.</p>
+<p><strong>Reports are self-reported and not verified by the project.</strong></p>
+<h2>Pick a label</h2>
+<ul><li><strong><code>[Tier A sample]</code></strong> — a run on the synthetic <code>whodid demo</code> sample or another shipped sample. This is practice and demonstrates the output; it is not an own-export report.</li><li><strong><code>[Tier B own-export]</code></strong> — a run on a CloudTrail export from your own account; its receipt input SHA-256 differs from the shipped samples.</li></ul>
+<h2>Template</h2>
+<pre><code class="language-text">Label: [Tier A sample] / [Tier B own-export]
+whodid version:
+Build ID (from receipt or version output, optional):
+Command used (include --since and --format if used; redact paths):
+Agents mode: named / candidate
+Window: changes 7d / incident 2h / other (include --since)
+Coverage line (redact identities if needed):
+Reason counts (optional):
+Receipt input SHA-256 (receipt.json -&gt; input_manifest.root_sha256):
+receipt.json SHA-256 (hash of the file):
+May we quote this report publicly? yes / no / private
+I confirm no raw exports, account IDs, ARNs, session names, object keys,
+credentials or customer data are included: yes</code></pre>
+<h2>Where to find the two SHA-256 values</h2>
+<ul><li><strong>Receipt input SHA-256:</strong> the <code>input_manifest.root_sha256</code> value in <code>receipt.json</code>.</li><li><strong><code>receipt.json</code> SHA-256:</strong> hash the <code>receipt.json</code> file itself after the run (<code>sha256sum out/receipt.json</code> on macOS/Linux; <code>Get-FileHash out\receipt.json -Algorithm SHA256</code> in PowerShell). Share the hash, not the file, if you prefer not to post the receipt contents.</li></ul>
+<p>Do not include raw exports, account IDs, ARNs, session names, object keys, credentials or customer data in a public post. <code>bundle.json</code> contains counts, hashes and event names and omits role names, ARNs, session names, object keys and account IDs; inspect it before sharing. If role names are sensitive, run with <code>--redact</code> and share the redacted report lines; ASFF cannot be combined with <code>--redact</code>.</p>
+<h2>Links</h2>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="threat-model.html">Threat model</a> and the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a></li><li><a href="https://github.com/rakkus20/agent-whodid/discussions">GitHub Discussions</a></li></ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>

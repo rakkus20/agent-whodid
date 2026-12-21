@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tagging guide — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>Tagging guide: declare an agent context in CloudTrail with <code>AWS_SDK_UA_APP_ID</code></h1>
+<p><code>AWS_SDK_UA_APP_ID</code> sets a <strong>declared context label</strong> for the SDK process that sets it. The environment variable is process-wide. Boto3 clients created in that process are expected to add the label to their requests; that is general SDK behavior and the December 2026 test did not verify it. In that test the label appeared as <strong><code>app/&lt;id&gt;</code></strong> inside <code>userAgent</code> on events from tagged Boto3 client calls. It is <strong>self-asserted</strong>: it records what the calling code says about itself, not who the caller is.</p>
+<p>This is <strong>not an identity, ownership or approval mechanism</strong>.</p>
+<h2>Set it (Boto3 example)</h2>
+<pre><code class="language-python">import os
+import boto3
+
+# Set this before creating the Boto3 client. Use a stable, non-secret
+# identifier for the agent/session (no credentials, no personal data).
+os.environ[&quot;AWS_SDK_UA_APP_ID&quot;] = &quot;my-agent-20261219&quot;
+
+s3 = boto3.client(&quot;s3&quot;, region_name=&quot;us-east-1&quot;)
+s3.list_buckets()</code></pre>
+<p><strong>Illustrative example; not the exact command used in the December 2026 test.</strong></p>
+<p>The December 2026 test was run from CloudShell under a single account-level identity (root); other identities are untested. Run agents under non-root credentials. <strong>AWS CLI and other SDKs were not tested in that capture</strong>; do not assume the tag appears there.</p>
+<p>In that capture, <code>app/</code> appeared in <strong>6 of 50</strong> CloudTrail events across two Boto3 sessions. This is a count, not a coverage rate. The CLI calls in that capture carried <code>sid/</code>, not <code>app/</code>; CLI behavior with this variable is untested.</p>
+<h2>Verify it in the export</h2>
+<p>Search the CloudTrail export for <code>app/</code> in <code>userAgent</code>. For a <code>{"Records": [...]}</code> export:</p>
+<pre><code class="language-python">import json
+
+my_id = &quot;my-agent-20261219&quot;
+with open(&quot;cloudtrail-export.json&quot;, encoding=&quot;utf-8-sig&quot;) as fh:
+    data = json.load(fh)
+
+if isinstance(data, list):
+    records = data
+elif isinstance(data, dict):
+    records = data.get(&quot;Records&quot;) or data.get(&quot;Events&quot;) or []
+else:
+    records = []
+
+hits = []
+for r in records:
+    if isinstance(r.get(&quot;CloudTrailEvent&quot;), str):   # lookup-events shape
+        r = json.loads(r[&quot;CloudTrailEvent&quot;])
+    tokens = (r.get(&quot;userAgent&quot;) or &quot;&quot;).split()
+    if f&quot;app/{my_id}&quot; in tokens:
+        hits.append(r)
+for r in hits[:5]:
+    print(r.get(&quot;eventTime&quot;), r.get(&quot;eventName&quot;), r.get(&quot;userAgent&quot;))
+print(f&quot;events with app/{my_id}:&quot;, len(hits))</code></pre>
+<pre><code class="language-python"># Optional: list the app/ tags seen (after unwrapping CloudTrailEvent for lookup-events output).
+from collections import Counter
+
+tags = Counter()
+for r in records:
+    if isinstance(r.get(&quot;CloudTrailEvent&quot;), str):   # lookup-events shape
+        r = json.loads(r[&quot;CloudTrailEvent&quot;])
+    tags.update(t for t in (r.get(&quot;userAgent&quot;) or &quot;&quot;).split() if t.startswith(&quot;app/&quot;))
+print(tags.most_common())</code></pre>
+<p>If no events carry <code>app/</code>, the tag was not sent or the calls are not in the export. Check that the value was set before client creation, the SDK and version, and that the export covers those calls. Allow for CloudTrail delivery delay: events can take minutes to appear, so read the events again later. Setting the value before client creation and CloudTrail delivery delay are expected behavior; the December 2026 test did not verify either. Use characters the SDK permits and keep the value short; check the SDK's documented character set and length limit before choosing an id.</p>
+<h2>Limits</h2>
+<ul><li><strong>Self-asserted, and anyone can set it.</strong> The label is a client-supplied string. The code that sets the variable can set any value or none, and other code in the same process can change it before client creation. Overwriting after client creation is untested. It is not an identity or ownership signal.</li><li><strong>No native agent identity marker was found in that test.</strong> <code>sourceIdentity</code>, <code>onBehalfOf</code>, <code>subjectType</code> and approval markers (<code>op.system.apr</code>) were absent; no approval evidence was found.</li><li><strong>Does not establish which agent in a shared role made a call.</strong> The test did not demonstrate shared-role attribution. Because the label is self-asserted, it cannot establish which agent in a shared role made a call.</li><li><strong>No change to <code>whodid</code> results.</strong> This guide does not name agents and does not change any attribution or coverage figure.</li><li><strong>Limits of the December 2026 test.</strong> It was tested from CloudShell under a single account-level identity (root); other identities are untested. Beyond the tested Boto3 calls it is untested; other roles, regions, services and SDK versions are unrecorded. The label may be absent or overwritten, and per-call coverage was not measured. A caller can set any value, including another id.</li><li><strong>Visible to CloudTrail readers.</strong> The value is written to CloudTrail and can be read by anyone with access to the logs.</li><li><strong>Child processes and other tools are untested.</strong> Code in other processes, including CLI tools, was not tested; the CLI calls in the capture carried <code>sid/</code>, not <code>app/</code>.</li><li><strong>Management events; not a complete record.</strong> This reads management events from your export; it is not an exhaustive record of every action.</li><li><strong>Checking for agent calls that carry no tag</strong> is not covered here.</li></ul>
+<h2>Rules for using the label</h2>
+<ul><li>Treat <code>app/&lt;id&gt;</code> as a <strong>declared context label</strong> and say so in any report where it appears.</li><li>Do not use it to claim agent ownership or approval, and do not add it to coverage arithmetic.</li><li>Use a stable, non-secret identifier; do not put credentials, tokens or personal data in the value.</li><li>Treat the label as untrusted input: it is visible to CloudTrail readers and anyone can set it.</li></ul>
+<h2>Links</h2>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="weekly-use.html">Weekly changes view</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+<hr>
+<p><em>Management events; not a complete record.</em></p>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>

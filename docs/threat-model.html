@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Threat model — whodid</title>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner">
+    <a class="site-brand" href="index.html">whodid</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="sample-report.html">Sample report</a>
+      <a href="weekly-use.html">Weekly view</a>
+      <a href="incident.html">Incident view</a>
+      <a href="method.html">Method</a>
+      <a href="proof.html">Proof</a>
+      <a href="threat-model.html">Threat model</a>
+      <a href="tagging-guide.html">Tagging guide</a>
+      <a href="i-ran-it.html">I ran it</a>
+      <a href="https://github.com/rakkus20/agent-whodid">GitHub</a>
+    </nav>
+  </div>
+</header>
+<div class="site-release"><strong>Current PyPI release: 0.3.0.</strong> Includes the <code>changes</code> and <code>incident</code> commands.</div>
+<main class="prose">
+<h1>Threat model — local, offline analysis</h1>
+<p>This is the one-page threat model. It is not legal advice and not a third-party security review.</p>
+<p><strong>One-line model.</strong> <code>whodid</code> is a local, read-only CLI that reads a CloudTrail export you supply and writes local output. It makes no AWS calls, no network connections, uses no credentials, keeps no telemetry and does not upload data. The product security policy is <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+<pre><code class="language-text">[ local CloudTrail export ] -&gt; [ whodid on your host ] -&gt; [ local report / receipt / bundle / optional ASFF (v0.3.0) ]</code></pre>
+<p>The operator's host, input files and output directory are inside the trust boundary. whodid does not establish that an input came from AWS, that the export is complete, or that the host is trustworthy.</p>
+<h2>Assets and trust boundary</h2>
+<ul><li><strong>Input:</strong> CloudTrail export files and an optional <code>agents.yml</code> role list. These contain account, role, session, resource and time metadata.</li><li><strong>Output:</strong> reports, receipts, <code>bundle.json</code>, optional <code>findings.asff.json</code> (v0.3.0) and normalised event data under the output directory. Unredacted output can carry account IDs, ARNs, session names and object keys.</li><li><strong>Tool:</strong> the installed package, its source, the Python runtime and the host.</li><li><strong>Integrity signals:</strong> the receipt hashes artifacts and the input manifest; it is <strong>unanchored</strong> (<code>anchoring: none</code>) and is not a cryptographic signature.</li></ul>
+<h2>Threats and controls</h2>
+<table><thead><tr><th>Threat</th><th>What can happen</th><th>Controls and residual risk</th></tr></thead><tbody>
+<tr><td><strong>Compromised host</strong></td><td>The tool, input, output or receipt can be altered on that host. A local tool cannot defend a compromised machine.</td><td>Run on a trusted host; limit access; retain originals; compare receipt/input hashes through a separate channel; recompute on a clean host where the risk warrants it. Residual risk remains on the host.</td></tr>
+<tr><td><strong>Malicious or tampered export</strong></td><td>False or incomplete records produce a false or incomplete report. Input manifest hashes bind the supplied files; they do not establish that the records came from AWS.</td><td>Preserve originals, record export time and hashes, compare against your CloudTrail log retention, and use provider-side digest/log validation externally where available. Provider digest verification is not in v0.3.0.</td></tr>
+<tr><td><strong>Untrusted text in records</strong></td><td>Event names can contain instruction-like text, control characters or HTML; the HTML report escapes event names (committed test). Session names are not rendered in report.html; role names and other record fields remain untrusted data. whodid does not execute record content.</td><td>Treat report content as untrusted data. A reader can still be misled by prompt-injection text. whodid calls no LLM.</td></tr>
+<tr><td><strong>Unanchored receipt</strong></td><td><code>verify</code> recomputes from the input and checks artifact hashes, but a party that can rewrite the output can also rewrite the receipt. The receipt is not a signature and is not anchored to a provider source.</td><td>Retain the receipt and input hash in a separate channel; compare input root SHA-256; use <code>verify</code> on a trusted host; do not treat the receipt as proof of log origin.</td></tr>
+<tr><td><strong>Redaction and sharing</strong></td><td>Raw exports and unredacted reports can expose account IDs, ARNs, session names and object keys. <code>--redact</code> aliases role and session names and omits <code>agents.yml</code>; secret-named fields are replaced during parsing. ASFF output cannot be combined with <code>--redact</code>.</td><td>Inspect every shareable file; prefer the report template fields, <code>bundle.json</code> and a redacted run; do not post raw exports in public threads. Redaction is a sharing aid, not a guarantee about every field.</td></tr>
+<tr><td><strong>Supply chain</strong></td><td>A tampered package, install path or Python runtime can change results. whodid has no runtime dependencies, no network at runtime, no auto-update and no telemetry; the package is source plus a pure-Python wheel.</td><td>Install from the documented package source; verify release assets and checksums when published; review the source; use the project's CI checks. No third-party security review has been performed.</td></tr>
+<tr><td><strong>Attribution evasion</strong></td><td>Shared roles, shared sessions and timing changes degrade attribution. The 60-second fan-out rule is a heuristic and can be evaded.</td><td>Read the reasons and limits; treat low coverage as a finding about identity hygiene, not as proof of no agent activity.</td></tr>
+<tr><td><strong>Local resource use</strong></td><td>Very large exports, compressed <code>.json.gz</code> files (decompression bombs), and directory or symlink inputs can consume local CPU, memory and disk or reach unexpected files.</td><td>Run on a host sized for the input; use trusted local paths; inspect compressed and directory inputs before running; keep the output directory under your controls. There is no network or remote service involved.</td></tr>
+</tbody></table>
+<p><strong>Verification references.</strong> HTML escaping: <code>tests/test_whodid.py::test_html_escapes_event_name_and_role</code>. Secret-field redaction: <code>tests/test_adversarial.py::PrivacyTests::test_near_miss_secret_keys_are_redacted</code> and <code>PrivacyTests::test_pem_and_jwt_values_are_redacted</code>.</p>
+<h2>What is outside this model</h2>
+<ul><li>Live AWS monitoring, tamper protection, access control, detection, prevention, containment, backup and remediation. whodid performs none of these and makes no AWS calls.</li><li>Endpoint memory, disk or transcript evidence. whodid reads the CloudTrail export you supply.</li><li>Log preservation, legal holds or spoliation process. Those are the operator's process; whodid writes local output and does not preserve or delete AWS logs.</li><li>A promise that the input is complete. CloudTrail management events are not a complete record; data events are reported separately when present.</li><li>Any claim of Security Hub CSPM validation or submission. ASFF is shaped to the documented required fields and importing is a customer-side step.</li></ul>
+<h2>Reporting a vulnerability</h2>
+<p>Follow the product <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">SECURITY.md</a>: report privately through GitHub Security Advisories, do not open a public issue with vulnerability details, and do not attach real CloudTrail exports, account IDs, ARNs or credentials. A synthetic export is the preferred reproduction.</p>
+<h2>Links</h2>
+<ul><li><a href="method.html">Method and definitions</a></li><li><a href="proof.html">Proof: two real exports</a></li><li><a href="weekly-use.html">Weekly view and recipe</a></li><li><a href="incident.html">The incident view, once you have the export</a></li><li><a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a></li><li><a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a></li></ul>
+</main>
+<footer class="site-footer">
+  <div class="site-footer-inner">
+    <a href="index.html">Home</a>
+    <a href="sample-report.html">Sample report</a>
+    <a href="method.html">Method</a>
+    <a href="proof.html">Proof</a>
+    <a href="https://github.com/rakkus20/agent-whodid">Source and release notes</a>
+    <a href="https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md">Security policy</a>
+    <a href="https://pypi.org/project/agent-whodid/">PyPI</a>
+  </div>
+</footer>
+</body>
+</html>
