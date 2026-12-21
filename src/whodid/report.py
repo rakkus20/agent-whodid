@@ -111,6 +111,7 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         })
 
     agent_actions = []
+    agent_actions_candidate_count = 0
     denied_attempts = []
     other_failed_attempts = 0
     denied_unlisted = 0
@@ -149,11 +150,16 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
             continue
         if not e.get("is_mutating"):
             continue
-        reason = reasons.get(e.get("event_id"))
-        if reason == "attributed" and e.get("mutation_class") in ("delete", "permission"):
-            item = dict(action)
-            item["mutation_class"] = e.get("mutation_class")
-            agent_actions.append(item)
+        if e.get("mutation_class") not in ("delete", "permission"):
+            continue
+        if candidate_mode:
+            agent_actions_candidate_count += 1
+            continue
+        reason = reasons.get(e.get("event_id"), "unknown")
+        item = dict(action)
+        item["mutation_class"] = e.get("mutation_class")
+        item["reason"] = reason
+        agent_actions.append(item)
     agent_actions.sort(key=lambda x: (x["role"], x["session"], x["event_time"], x["event_name"]))
     agent_actions_more = max(0, len(agent_actions) - 50)
     agent_actions = agent_actions[:50]
@@ -170,6 +176,8 @@ def build(attribution: dict, coverage: dict, events: list, scope: dict | None = 
         "permission_changes": len(perms),
         "agent_actions": agent_actions,
         "agent_actions_more": agent_actions_more,
+        "agent_actions_candidate_count": agent_actions_candidate_count,
+        "in_scope_error_events": sum(1 for e in events if e.get("error_code")),
         "denied_attempts": denied_attempts,
         "denied_more": denied_more,
         "denied_unlisted": denied_unlisted,
@@ -442,28 +450,39 @@ def _role_header(ctx: dict, rows: list) -> str:
     return "Agent" if rows and all(x.get("role") in listed for x in rows) else "Principal"
 
 
+def _action_more_phrase(ctx: dict, actions: list, more: int) -> str:
+    all_attributed = bool(actions) and all(x.get("reason") == "attributed" for x in actions)
+    label = "attributed action(s)" if all_attributed else "action(s)"
+    return f"{more} more {label} not shown."
+
+
 def _md_actions(ctx: dict) -> list:
     actions = ctx.get("agent_actions") or []
     actions_more = int(ctx.get("agent_actions_more") or 0)
+    candidate_actions = int(ctx.get("agent_actions_candidate_count") or 0)
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
     denied_unlisted = int(ctx.get("denied_unlisted") or 0)
     denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not (actions or actions_more or denied or denied_more or denied_unlisted or denied_candidate or other):
+    if not (actions or actions_more or candidate_actions or denied or denied_more
+            or denied_unlisted or denied_candidate or other):
         return []
     out = ["## Agent actions", ""]
+    if actions or actions_more or candidate_actions:
+        out += ["Deletes and permission or protection changes:", ""]
     if actions:
         header = _role_header(ctx, actions)
-        out += ["Attributed deletes and permission or protection changes:", "",
-                f"| {header} | Session | Action | Resource | Event time |",
-                "|---|---|---|---|---|"]
+        out += [f"| {header} | Session | Action | Resource | Attribution | Event time |",
+                "|---|---|---|---|---|---|"]
         for x in actions:
             out.append(f"| {x['role']} | {x['session']} | {x['event_name']} | "
-                       f"{x['resource'] or '—'} | {x['event_time']} |")
+                       f"{x['resource'] or '—'} | {x['reason']} | {x['event_time']} |")
         out.append("")
         if actions_more:
-            out += [f"{actions_more} more attributed action(s) not shown.", ""]
+            out += [_action_more_phrase(ctx, actions, actions_more), ""]
+    if candidate_actions:
+        out += [f"{candidate_actions} delete/permission event(s) in candidate mode (not listed).", ""]
     if denied or denied_more or denied_unlisted or denied_candidate:
         out += ["Access-denied mutating attempts (not in coverage):", ""]
         if denied:
@@ -477,7 +496,8 @@ def _md_actions(ctx: dict) -> list:
             if denied_more:
                 out += [f"{denied_more} more access-denied attempt(s) not shown.", ""]
         if denied_unlisted:
-            out += [f"{denied_unlisted} denied attempts by roles not in agents.yml.", ""]
+            word = "attempt" if denied_unlisted == 1 else "attempts"
+            out += [f"{denied_unlisted} denied {word} by roles not in agents.yml.", ""]
         if denied_candidate:
             out += [f"{denied_candidate} access-denied mutating attempt(s) in candidate mode "
                     "(not listed, not in coverage).", ""]
@@ -489,27 +509,33 @@ def _md_actions(ctx: dict) -> list:
 def _html_actions(ctx: dict) -> str:
     actions = ctx.get("agent_actions") or []
     actions_more = int(ctx.get("agent_actions_more") or 0)
+    candidate_actions = int(ctx.get("agent_actions_candidate_count") or 0)
     denied = ctx.get("denied_attempts") or []
     denied_more = int(ctx.get("denied_more") or 0)
     denied_unlisted = int(ctx.get("denied_unlisted") or 0)
     denied_candidate = int(ctx.get("denied_candidate_count") or 0)
     other = int(ctx.get("other_failed_attempts") or 0)
-    if not (actions or actions_more or denied or denied_more or denied_unlisted or denied_candidate or other):
+    if not (actions or actions_more or candidate_actions or denied or denied_more
+            or denied_unlisted or denied_candidate or other):
         return ""
     esc = _html.escape
     parts = ["<h2>Agent actions</h2>"]
+    if actions or actions_more or candidate_actions:
+        parts.append("<h3>Deletes and permission or protection changes</h3>")
     if actions:
         header = _role_header(ctx, actions)
         rows = "".join(
             f"<tr><td>{esc(str(x['role']))}</td><td>{esc(str(x['session']))}</td>"
             f"<td>{esc(str(x['event_name']))}</td><td>{esc(str(x['resource'] or '—'))}</td>"
+            f"<td>{esc(str(x['reason']))}</td>"
             f"<td>{esc(str(x['event_time']))}</td></tr>" for x in actions)
-        parts.append("<h3>Attributed deletes and permission or protection changes</h3>"
-                     f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
-                     "<th>Resource</th><th>Event time</th></tr></thead><tbody>"
+        parts.append(f"<table><thead><tr><th>{esc(header)}</th><th>Session</th><th>Action</th>"
+                     "<th>Resource</th><th>Attribution</th><th>Event time</th></tr></thead><tbody>"
                      + rows + "</tbody></table>")
         if actions_more:
-            parts.append(f"<p>{actions_more} more attributed action(s) not shown.</p>")
+            parts.append(f"<p>{esc(_action_more_phrase(ctx, actions, actions_more))}</p>")
+    if candidate_actions:
+        parts.append(f"<p>{candidate_actions} delete/permission event(s) in candidate mode (not listed).</p>")
     if denied or denied_more or denied_unlisted or denied_candidate:
         parts.append("<h3>Access-denied mutating attempts (not in coverage)</h3>")
         if denied:
@@ -526,7 +552,8 @@ def _html_actions(ctx: dict) -> str:
             if denied_more:
                 parts.append(f"<p>{denied_more} more access-denied attempt(s) not shown.</p>")
         if denied_unlisted:
-            parts.append(f"<p>{denied_unlisted} denied attempts by roles not in agents.yml.</p>")
+            word = "attempt" if denied_unlisted == 1 else "attempts"
+            parts.append(f"<p>{denied_unlisted} denied {word} by roles not in agents.yml.</p>")
         if denied_candidate:
             parts.append(f"<p>{denied_candidate} access-denied mutating attempt(s) in candidate mode "
                          "(not listed, not in coverage).</p>")
@@ -535,11 +562,13 @@ def _html_actions(ctx: dict) -> str:
     return "\n".join(parts)
 
 
-def _context_sentence(a: dict, cov: dict) -> str:
+def _context_sentence(a: dict, cov: dict, ctx: dict | None = None) -> str:
     total = a.get("total_mutating", a.get("non_human_mutating", 0)) or 0
     non_human = a.get("non_human_mutating", 0) or 0
     human = max(0, int(total) - int(non_human))
     errors = int(cov.get("excluded_error_events", 0) or 0)
+    if ctx is not None and ctx.get("scope") is not None and "in_scope_error_events" in ctx:
+        errors = int(ctx.get("in_scope_error_events") or 0)
     return (f"Context: this headline excludes {human} human, IAM-user or federated mutating management "
             f"event(s) and {errors} error event(s) of any kind.")
 
@@ -572,7 +601,7 @@ def render_md(ctx: dict) -> str:
                 f"Whole export: {we.get('attributed', 0)} of {w} = "
                 f"{float(we.get('coverage') or 0):.2%}.",
                 "",
-                f"*{_context_sentence(a, cov)}*",
+                f"*{_context_sentence(a, cov, ctx)}*",
                 "",
                 f"*Scoped run: the denominator is the {i} in-scope non-human mutating events. "
                 f"{max(0, w - i)} of the whole export's {w} non-human mutating events were excluded.*",
@@ -586,7 +615,7 @@ def render_md(ctx: dict) -> str:
                 f"**{float(a['coverage']):.2%}** of mutating non-human management events were traceable "
                 f"to one named agent ({a['attributed_to_named_agent']} of {a['non_human_mutating']}).",
                 "",
-                f"*{_context_sentence(a, cov)}*",
+                f"*{_context_sentence(a, cov, ctx)}*",
                 "",
                 f"*Attribution by role and session. {a.get('candidate_role_count', 0)} role(s) in this "
                 f"export were not listed in `agents.yml` and cannot be attributed by name.*",
@@ -742,14 +771,14 @@ def render_html(ctx: dict) -> str:
             f'{float(we.get("coverage") or 0):.2%}.</b></p>'
             f'<p class="sub">Scoped run: the denominator is the {i} in-scope non-human mutating events. '
             f'{max(0, w - i)} of the whole export\'s {w} non-human mutating events were excluded.</p>'
-            f'<p class="sub">{esc(_context_sentence(a, cov))}</p>')
+            f'<p class="sub">{esc(_context_sentence(a, cov, ctx))}</p>')
     elif named:
         number_block = (
             f'<p class="big">{float(a["coverage"]):.2%}</p>'
             f'<p class="sub">of mutating non-human management events traceable to one named agent'
             f' &mdash; {a["attributed_to_named_agent"]} of {a["non_human_mutating"]}.'
             f' The denominator is all non-human mutating management events in this export, not only the roles in agents.yml.</p>'
-            f'<p class="sub">{esc(_context_sentence(a, cov))}</p>')
+            f'<p class="sub">{esc(_context_sentence(a, cov, ctx))}</p>')
     else:
         badge = '<p class="scope-badge">SCOPED CANDIDATE</p>' if sc_h else ""
         number_block = (

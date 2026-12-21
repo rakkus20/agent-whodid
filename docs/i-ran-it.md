@@ -49,8 +49,11 @@ credentials or customer data are included: yes
 
 **Unredacted receipt warning:** an unredacted `receipt.json` can expose your AWS
 account ID through file names in its input manifest, and real role names through
-scope fields (`exclude_roles`, `excluded_by_role`). Review or redact before
-sharing; if in doubt, share only the SHA-256 values.
+scope fields (`exclude_roles`, `excluded_by_role`), `warnings` and
+`unmatched_roles`. An unredacted `--out` directory also holds
+`events.normalised.jsonl`, `agents.yml` and `.whodid-run.json` (a local path); do
+not zip or upload the directory unless it came from `--redact`. Review or redact
+before sharing; if in doubt, share only the SHA-256 values.
 
 Do not include raw exports, account IDs, ARNs, session names, object keys,
 credentials or customer data in a public post. `bundle.json` contains counts,

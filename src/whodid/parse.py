@@ -117,6 +117,8 @@ EXPLICIT_MUTATION_CLASSES = {
     "PutBucketPolicy": "permission",
     "PutKeyPolicy": "permission",
     "PutBucketPublicAccessBlock": "permission",
+    "PutAccountPublicAccessBlock": "permission",
+    "PutBucketEncryption": "permission",
     "PutBucketAcl": "permission",
     "PutObjectAcl": "permission",
     "PutResourcePolicy": "permission",

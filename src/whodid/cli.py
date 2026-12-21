@@ -573,9 +573,22 @@ def _redact(obj, alias: dict):
     return walk(obj)
 
 
+def _action_section(text: str) -> str:
+    """Return the report's Agent actions section, where resource values appear."""
+    for start_marker, end_marker in (("## Agent actions", "\n## "),
+                                     ("<h2>Agent actions</h2>", "<h2>")):
+        start = text.find(start_marker)
+        if start != -1:
+            body = start + len(start_marker)
+            end = text.find(end_marker, body)
+            return text[start:end if end != -1 else len(text)]
+    return ""
+
+
 def _assert_no_leaks(out: Path, alias: dict, skip=(), extra_names=()) -> None:
     """Post-write guard. Reports counts and file names, never the leaked string."""
-    scan_names = list(alias) + [n for n in extra_names if n and n not in alias]
+    scan_names = list(alias)
+    resource_names = [n for n in extra_names if n and n not in alias]
     bad = []
     for p in sorted(out.rglob("*")):
         if not p.is_file() or p.name in skip:
@@ -584,9 +597,13 @@ def _assert_no_leaks(out: Path, alias: dict, skip=(), extra_names=()) -> None:
             text = scanner.decode(p.read_bytes())
         except OSError:
             continue
-        kinds = scanner.scan_text(text, names=scan_names)
+        kinds = set(scanner.scan_text(text, names=scan_names))
+        if resource_names:
+            section = _action_section(text)
+            if section and scanner.scan_text(section, names=resource_names):
+                kinds.add("resource_name")
         if kinds:
-            bad.append(f"{p.name} ({', '.join(kinds)})")
+            bad.append(f"{p.name} ({', '.join(sorted(kinds))})")
     if bad:
         raise SystemExit(f"redaction failed closed: {len(bad)} file(s) still contain "
                          "identifiers: " + ", ".join(sorted(bad)[:5]))

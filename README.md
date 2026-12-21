@@ -129,9 +129,11 @@ then three findings:
 2. Destructive actions with no named-agent attribution — **named-agent mode only**; suppressed in candidate mode because it would be a tautology.
 3. Non-human IAM, permission and protection changes.
 
-Then an **Agent actions** section lists attributed deletes and permission or protection changes
-by agent, session and resource, access-denied mutating attempts outside coverage,
-and a count of other failed mutating attempts. **Resource** is populated only for
+Then an **Agent actions** section lists non-human deletes and permission or
+protection changes by agent, session, resource and attribution reason (attributed
+or e.g. `shared_role`); in candidate mode it shows a one-line delete/permission
+count. It also lists access-denied mutating attempts outside coverage and a count
+of other failed mutating attempts. **Resource** is populated only for
 S3 bucket calls (`bucketName`); IAM, KMS, EC2, Lambda and other calls show `—`.
 Then an attribution-by-role table, the reason breakdown, and a five-step fix list.
 
@@ -178,9 +180,10 @@ first four characters. The file is never refused for containing them.
 - **This is a factual analysis, not an audit opinion.**
 - **The receipt is local and unanchored** (`anchoring: none`). It **detects accidental edits** to the output after the run — it does not prove the logs are true, and it is not a signature.
 - **IAM-user agents are user-level.** A listed `IAMUser` is treated as an agent using a four-character access-key prefix (or `none`) as its effective session; two keys on the same user are indistinguishable, and a listed role name equal to an IAM user name also marks that user. An IAM user with both `AKIA` and `ASIA` credentials (for example `GetSessionToken`) appears as two sessions and can trip the 60-second fan-out heuristic.
-- **Agent actions need `--agents`.** Without a role list, candidate mode shows counts only for action and denied-attempt sections, not per-agent rows.
+- **Agent actions need `--agents`.** Without a role list, candidate mode shows a one-line delete/permission count and a denied-attempt count, with no per-agent rows.
 - **ASFF `Resource.Id`:** the bucket name for S3 calls and the event ID otherwise.
 - **Redaction aliases session names too.** `--redact` aliases role and session names, so a session name equal to an ordinary report word can alter that word's text.
+- **Risk table is curated, not complete.** The explicit IAM/permission/protection table covers common high-risk calls; other mutating names fall through to the prefix rules and their default class.
 
 ---
 
