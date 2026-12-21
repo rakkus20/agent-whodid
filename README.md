@@ -28,7 +28,7 @@ whodid demo --out ./demo     # synthetic trail → report, no AWS needed
 > PyPI project: <https://pypi.org/project/agent-whodid/>. Source install remains the
 > alternative (`python -m pip install -e .`); the sdist and wheel are built from the release tag.
 >
-> PyPI release status and notes: [RELEASE_NOTES.md](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md).
+> Current PyPI release: **0.3.1**. [Release notes](https://github.com/rakkus20/agent-whodid/blob/main/RELEASE_NOTES.md).
 >
 > If you use `uv`, the synthetic demo can be run without a separate install:
 >

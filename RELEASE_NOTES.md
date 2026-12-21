@@ -1,8 +1,8 @@
 # agent-whodid 0.3.1 — correctness fixes
 
-**Status:** **release-pending.** The current PyPI release is **0.3.0** (`agent-whodid`; console script `whodid`). 0.3.1 fixes correctness in agent-action reporting, IAM-user agents, high-risk classification, denied attempts, redaction and the `--version` build ID; attribution numbers on the existing real exports are unchanged.
+**Status:** **released.** The current PyPI release is **0.3.1** (`agent-whodid`; console script `whodid`), released **21 December 2026 (US Eastern)**; **0.3.0** is the prior release. 0.3.1 fixes correctness in agent-action reporting, IAM-user agents, high-risk classification, denied attempts, redaction and the `--version` build ID; attribution numbers on the existing real exports are unchanged.
 
-**Post-publish release step:** after the PyPI upload and `pip index versions agent-whodid` confirms 0.3.1, flip this status to **released** with the publish date and current PyPI release 0.3.1, update the site current-release references to 0.3.1, and re-run the full suite, build/twine and strict launch packet. README stays version-neutral.
+**Post-publish state:** 0.3.1 is live on PyPI as of 21 December 2026 (US Eastern); README and site current-release references now state 0.3.1.
 
 ## Changes in 0.3.1
 
