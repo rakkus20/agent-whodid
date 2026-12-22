@@ -28,7 +28,7 @@ named agent for that event.
 ## Install and try the synthetic sample
 
 ```bash
-python -m pip install "agent-whodid>=0.3.0"
+python -m pip install "agent-whodid>=0.3.1"
 whodid demo --out ./demo
 ```
 
@@ -54,7 +54,7 @@ whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./d
 ## Run it on your export
 
 ```bash
-python -m pip install "agent-whodid>=0.3.0"
+python -m pip install "agent-whodid>=0.3.1"
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
 whodid verify ./weekly-report
 ```
@@ -160,9 +160,7 @@ send.
   `eventTime`; refresh the export before the run.
 - **Attribution depends on roles and sessions.** Shared roles and shared sessions
   reduce attribution; the 60-second fan-out rule is a heuristic and can be evaded.
-- **Principals classed as human (including IAM users, even when used by automation)
-  are outside the denominator.** Root, federated and SSO principals are classed
-  human.
+- **Principals classed as human are outside the denominator.** An IAM user is human unless its name is listed in `agents.yml` (0.3.1+), in which case it is treated as an agent at user level (session = access-key type `AKIA`/`ASIA`, or `none`; two keys on one user are indistinguishable). Root, federated and SSO principals are classed human.
 - **The percentage is arithmetic over the supplied records.** It is not a claim
   about intent, security or business impact, and it is not an audit opinion.
 - **The receipt is local and unanchored.** `verify` recomputes the run and checks
