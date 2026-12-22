@@ -1,6 +1,6 @@
 # Method and measurement definition
 
-**Measurement definition:** v0.1 (January 2027; this page). This is a versioned
+**Measurement definition:** v0.1 (December 2026; this page). This is a versioned
 definition, not a product release number.
 **Current PyPI release:** 0.3.1.
 **Attribution JSON schema string:** `attribution.json` in v0.3.0 carries
@@ -30,7 +30,7 @@ and that classifies as a mutating create, update, delete or permission action.
 Error events, read-only events and authentication events never enter the
 denominator.
 
-**Non-human principal.** The parser classifies these as human: `IAMUser`, `Root`,
+**Non-human principal.** The parser classifies these as human: `IAMUser` (unless listed in `agents.yml` in 0.3.1+), `Root`,
 `FederatedUser`, `IdentityCenterUser`, `WebIdentityUser`, `SAMLUser`,
 `AWSIdentityCenterUser`, assumed roles whose role name starts with
 `AWSReservedSSO_`, and principals whose issuer is federated, SAML or web
@@ -118,18 +118,22 @@ explicit anchor or `--until` flag.
 - `verify` — recomputes the run and checks artifacts; it is not a claim that the
   underlying logs are true.
 
-## ASFF and OCSF status in v0.3.0
+## ASFF and OCSF status (0.3.1)
 
 **ASFF.** `--format asff` on `analyze`, `changes` or `incident` writes
 `findings.asff.json`, a JSON array with one ASFF finding per unattributed
-non-human mutating management event in the view, including `service_linked`
-events. `SchemaVersion` is `2018-10-08`. Field names and required top-level
+non-human mutating management event in the view (including `service_linked`),
+plus one per attributed delete, permission or protection action. Severity
+follows mutation class: delete HIGH, permission MEDIUM, other INFORMATIONAL.
+`Resource.Id` is the bucket name for S3 calls and the event ID otherwise.
+Access-denied attempts are listed in the report only and are not emitted as
+findings. `SchemaVersion` is `2018-10-08`. Field names and required top-level
 attributes were pinned from the AWS Security Hub CSPM documentation retrieved
 2026-12-18. The finding uses the private default product ARN form
-`arn:aws:securityhub:<region>:<account>:product/<account>/default`, severity
-`INFORMATIONAL`, resource type `Other` and the documented namespace
-`Unusual Behaviors`. The finding `Id` hashes `event_id|account|region` without the
-tool version, so an upgrade does not create duplicate import IDs.
+`arn:aws:securityhub:<region>:<account>:product/<account>/default`, resource type
+`Other` and the documented namespace `Unusual Behaviors`. The finding `Id` hashes
+`event_id|account|region` without the tool version, so an upgrade does not create
+duplicate import IDs.
 
 ASFF output requires `--agents` (named mode) and cannot be combined with
 `--redact`. It is shaped to the documented required fields; it is **not validated
@@ -138,11 +142,11 @@ accepts at most 100 findings per call: split larger arrays, and import each chun
 in the region and AWS account named by `ProductArn` and `AwsAccountId`. Import is a
 customer-side step.
 
-**OCSF.** Not implemented in v0.3.0. No OCSF claim is made.
+**OCSF.** Not implemented in 0.3.1. No OCSF claim is made.
 
 ## Test-vector pointers
 
-Repository paths in the v0.3.0 tree:
+Repository paths in the v0.3.1 tree:
 
 - `tests/oracle/cases.json` — hand-computed oracle written from the rules, not
   produced by the generator. Cases cover an unlisted role, fan-out at exactly 60
@@ -167,11 +171,9 @@ The [proof page](proof.html) gives the counts and limits.
 - Shared roles and sessions reduce attribution; the fan-out rule is a heuristic.
 - The receipt is unanchored and is not a cryptographic signature.
 - ASFF is not AWS Security Hub CSPM validation or submission.
-- OCSF is absent in v0.3.0.
+- OCSF is absent in 0.3.1.
 - Denied/failed mutation attempts are not counted.
-- **Principals classed as human (including IAM users, even when used by automation)
-  are outside the denominator.** Root, federated and SSO principals are classed
-  human.
+- **Principals classed as human are outside the denominator.** An IAM user is human unless its name is listed in `agents.yml` (0.3.1+), in which case it is treated as an agent at user level (session = access-key type `AKIA`/`ASIA`, or `none`; two keys on one user are indistinguishable). Root, federated and SSO principals are classed human.
 - No live AWS calls, network calls, telemetry or uploads are part of the tool.
 
 ## Links

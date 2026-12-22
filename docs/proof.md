@@ -108,7 +108,7 @@ historical v0.1.0/v0.1.1 figures and do not change the historical figures.
   reflects the declared list and the log, not a finding about the account.
 - **Principals classed as human (including IAM users, even when used by automation)
   are outside the denominator.** Root, federated and SSO principals are classed
-  human.
+  human. In these v0.1.x runs, all IAM users were classed human.
 - **No external test:** no customer pipeline, no benchmark, no market test and no
   independent customer result is claimed. These runs are the project's own
   evidence, not customer proof.

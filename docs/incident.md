@@ -109,9 +109,7 @@ every field. Inspect what you send.
   separately when present and do not enter the management denominator.
 - **Attribution depends on roles and sessions.** Shared roles and sessions reduce
   attribution. The 60-second fan-out rule is a heuristic and can be evaded.
-- **Principals classed as human (including IAM users, even when used by automation)
-  are outside the denominator.** Root, federated and SSO principals are classed
-  human.
+- **Principals classed as human are outside the denominator.** An IAM user is human unless its name is listed in `agents.yml` (0.3.1+), in which case it is treated as an agent at user level (session = access-key type `AKIA`/`ASIA`, or `none`; two keys on one user are indistinguishable). Root, federated and SSO principals are classed human.
 - **No live view.** whodid reads a local export; it does not watch the account,
   call AWS, preserve logs, prevent changes or perform remediation.
 - **The receipt is local and unanchored.** `verify` checks edits to artifacts;
