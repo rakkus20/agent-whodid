@@ -28,7 +28,7 @@ named agent for that event.
 ## Install and try the synthetic sample
 
 ```bash
-python -m pip install "agent-whodid>=0.3.0"
+python -m pip install "agent-whodid>=0.3.1"
 whodid demo --out ./demo
 ```
 
@@ -54,7 +54,7 @@ whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./d
 ## Run it on your export
 
 ```bash
-python -m pip install "agent-whodid>=0.3.0"
+python -m pip install "agent-whodid>=0.3.1"
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
 whodid verify ./weekly-report
 ```

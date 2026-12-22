@@ -34,7 +34,7 @@
 <ol><li><strong>Your process may require preserving the relevant CloudTrail event history and recording the account, region, window and export time.</strong> Retention is finite and managed by you.</li><li><strong>Export the window you need.</strong> Your process may require exporting it through your normal CloudTrail path to a local file or directory. The console Event history download is CSV or JSON; whodid reads JSON, JSONL and <code>.json.gz</code> files and does not parse CSV, so choose the JSON download or a trail log archive. Your process may call for keeping the original files unchanged.</li><li><strong>Remember who does what.</strong> whodid does not call AWS, does not create or change resources, and does not preserve logs or create a legal hold. It is not a preservation tool.</li></ol>
 <p><strong>whodid output.</strong> whodid writes a local receipt and input manifest; the receipt is unanchored and is not proof that the underlying logs are true.</p>
 <h2>Run the 2-hour view</h2>
-<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.0&quot;
+<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.1&quot;
 whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
 whodid verify ./incident-view</code></pre>
 <p><code>incident --since 2h</code> is a preset window over the supplied export. The window ends at the export's latest <code>eventTime</code>, and both ends are inclusive. There is no explicit anchor or <code>--until</code> flag in v0.3.0: if you need a particular period, export records up to the period end (or use a different positive <code>--since</code> duration). The window is not anchored to wall-clock time.</p>

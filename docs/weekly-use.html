@@ -35,7 +35,7 @@
 <ul><li>how many non-human mutating management events the export contains;</li><li>how many can be attributed to a named agent by declared role;</li><li>where shared roles, shared sessions, unknown principals or service-linked actions stop the log from naming an agent.</li></ul>
 <p>When a role or session is shared, the report shows the limit. It does not guess a named agent for that event.</p>
 <h2>Install and try the synthetic sample</h2>
-<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.0&quot;
+<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.1&quot;
 whodid demo --out ./demo</code></pre>
 <p>If you use <code>uv</code>, the same synthetic demo can be run without a separate install:</p>
 <pre><code class="language-bash">uvx --from agent-whodid whodid demo --out ./demo</code></pre>
@@ -44,7 +44,7 @@ whodid demo --out ./demo</code></pre>
 <p>Run the 7-day window on the synthetic demo trail:</p>
 <pre><code class="language-bash">whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week</code></pre>
 <h2>Run it on your export</h2>
-<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.0&quot;
+<pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.1&quot;
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
 whodid verify ./weekly-report</code></pre>
 <p><code>agents.yml</code> is a local list of the role names that are your named agents. It takes role names, not ARNs, and is not copied into a redacted output:</p>

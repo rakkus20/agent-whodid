@@ -31,7 +31,7 @@ unanchored and is not proof that the underlying logs are true.
 ## Run the 2-hour view
 
 ```bash
-python -m pip install "agent-whodid>=0.3.0"
+python -m pip install "agent-whodid>=0.3.1"
 whodid incident ./export.json --agents ./agents.yml --since 2h --out ./incident-view
 whodid verify ./incident-view
 ```
