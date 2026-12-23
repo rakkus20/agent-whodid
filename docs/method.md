@@ -3,7 +3,7 @@
 **Measurement definition:** v0.1 (December 2026; this page). This is a versioned
 definition, not a product release number.
 **Current PyPI release:** 0.3.1.
-**Attribution JSON schema string:** `attribution.json` in v0.3.0 carries
+**Attribution JSON schema string:** `attribution.json` since v0.3.0 carries
 `"schema": "whodid-attribution/2"`. This schema string is separate from the
 measurement-definition version; it names the shape of the JSON output, not the
 definitions on this page.
@@ -88,7 +88,7 @@ heuristic; a principal can vary names or timing and avoid it.
 `unknown_principal`, `service_linked`, `no_session` and (candidate mode)
 `candidate`.
 
-## Windows in v0.3.0
+## Windows in v0.3.1
 
 `whodid changes` defaults to `--since 7d`; `whodid incident` defaults to
 `--since 2h`. `--since` accepts positive `<n><s|m|h|d|w>` durations.
@@ -102,7 +102,7 @@ The window record is written to the report and receipt and replayed by `verify`;
 `events_in_window` counts raw records in the window before duplicate-ID removal;
 `events_before_window` and `excluded_without_event_time` are disclosed beside it.
 An empty export or a zero-event window reports an empty window and verifies.
-These are windowed views: v0.3.0 does not produce a week-over-week diff and has no
+These are windowed views: v0.3.1 does not produce a week-over-week diff and has no
 explicit anchor or `--until` flag.
 
 ## Outputs

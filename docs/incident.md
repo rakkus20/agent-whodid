@@ -38,7 +38,7 @@ whodid verify ./incident-view
 
 `incident --since 2h` is a preset window over the supplied export. The window ends
 at the export's latest `eventTime`, and both ends are inclusive. There is no
-explicit anchor or `--until` flag in v0.3.0: if you need a particular period,
+explicit anchor or `--until` flag in v0.3.1: if you need a particular period,
 export records up to the period end (or use a different positive `--since`
 duration). The window is not anchored to wall-clock time.
 

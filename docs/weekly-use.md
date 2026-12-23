@@ -9,7 +9,7 @@ calls, and does not upload your export. Management events; not a complete record
 
 `whodid changes --since 7d` reads the last 7 days of a supplied export. The window
 ends at the latest `eventTime` in the export. The command name is `changes`; in
-v0.3.0 it reads a window and does not compare two weeks or produce a week-over-week
+v0.3.1 it reads a window and does not compare two weeks or produce a week-over-week
 diff.
 
 ## Why a weekly read?
@@ -155,7 +155,7 @@ send.
   separately when the trail logged them, and do not enter the management
   denominator.
 - **The export bounds the answer.** One export, its accounts, regions and window.
-  There is no multi-account merge in v0.3.0.
+  There is no multi-account merge in v0.3.1.
 - **A stale export reports a stale week:** the window ends at the export's latest
   `eventTime`; refresh the export before the run.
 - **Attribution depends on roles and sessions.** Shared roles and shared sessions

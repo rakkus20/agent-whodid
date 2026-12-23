@@ -9,7 +9,7 @@ The product security policy is
 [SECURITY.md](https://github.com/rakkus20/agent-whodid/blob/main/SECURITY.md).
 
 ```text
-[ local CloudTrail export ] -> [ whodid on your host ] -> [ local report / receipt / bundle / optional ASFF (v0.3.0) ]
+[ local CloudTrail export ] -> [ whodid on your host ] -> [ local report / receipt / bundle / optional ASFF (since v0.3.0) ]
 ```
 
 The operator's host, input files and output directory are inside the trust
@@ -20,7 +20,7 @@ is complete, or that the host is trustworthy.
 
 - **Input:** CloudTrail export files and an optional `agents.yml` role list. These
   contain account, role, session, resource and time metadata.
-- **Output:** reports, receipts, `bundle.json`, optional `findings.asff.json` (v0.3.0) and
+- **Output:** reports, receipts, `bundle.json`, optional `findings.asff.json` (since v0.3.0) and
   normalised event data under the output directory. Unredacted output can carry
   account IDs, ARNs, session names and object keys.
 - **Tool:** the installed package, its source, the Python runtime and the host.
@@ -32,7 +32,7 @@ is complete, or that the host is trustworthy.
 | Threat | What can happen | Controls and residual risk |
 |---|---|---|
 | **Compromised host** | The tool, input, output or receipt can be altered on that host. A local tool cannot defend a compromised machine. | Run on a trusted host; limit access; retain originals; compare receipt/input hashes through a separate channel; recompute on a clean host where the risk warrants it. Residual risk remains on the host. |
-| **Malicious or tampered export** | False or incomplete records produce a false or incomplete report. Input manifest hashes bind the supplied files; they do not establish that the records came from AWS. | Preserve originals, record export time and hashes, compare against your CloudTrail log retention, and use provider-side digest/log validation externally where available. Provider digest verification is not in v0.3.0. |
+| **Malicious or tampered export** | False or incomplete records produce a false or incomplete report. Input manifest hashes bind the supplied files; they do not establish that the records came from AWS. | Preserve originals, record export time and hashes, compare against your CloudTrail log retention, and use provider-side digest/log validation externally where available. Provider digest verification is not in v0.3.1. |
 | **Untrusted text in records** | Event names can contain instruction-like text, control characters or HTML; the HTML report escapes event names (committed test). Session names are not rendered in report.html; role names and other record fields remain untrusted data. whodid does not execute record content. | Treat report content as untrusted data. A reader can still be misled by prompt-injection text. whodid calls no LLM. |
 | **Unanchored receipt** | `verify` recomputes from the input and checks artifact hashes, but a party that can rewrite the output can also rewrite the receipt. The receipt is not a signature and is not anchored to a provider source. | Retain the receipt and input hash in a separate channel; compare input root SHA-256; use `verify` on a trusted host; do not treat the receipt as proof of log origin. |
 | **Redaction and sharing** | Raw exports and unredacted reports can expose account IDs, ARNs, session names and object keys. `--redact` aliases role and session names and omits `agents.yml`; secret-named fields are replaced during parsing. ASFF output cannot be combined with `--redact`. | Inspect every shareable file; prefer the report template fields, `bundle.json` and a redacted run; do not post raw exports in public threads. Redaction is a sharing aid, not a guarantee about every field. |
