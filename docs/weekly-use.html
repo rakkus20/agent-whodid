@@ -41,8 +41,9 @@ whodid demo --out ./demo</code></pre>
 <pre><code class="language-bash">uvx --from agent-whodid whodid demo --out ./demo</code></pre>
 <p><code>demo</code> writes a synthetic trail and a sample <code>agents.yml</code>; this is a practice run, not an analysis of your account. No AWS credentials are needed. Read the generated synthetic demo report: <a href="sample-report.html">sample-report.html</a> (also <a href="sample-report.md">Markdown</a>); it opens without install and contains demo data.</p>
 <h2>Try the weekly changes view</h2>
-<p>Run the 7-day window on the synthetic demo trail:</p>
-<pre><code class="language-bash">whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week</code></pre>
+<p>Run the synthetic demo with a 30-day window (the demo's latest event is 2026-11-21; this matches the sample report's 36.81%, 67 of 182):</p>
+<pre><code class="language-bash">whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 30d --out ./demo-week</code></pre>
+<p>The 7-day window on this demo only contains the last 5 events (2 non-human), so it shows 0.00%; use <code>--since 7d</code> on your own fresh export.</p>
 <h2>Run it on your export</h2>
 <pre><code class="language-bash">python -m pip install &quot;agent-whodid&gt;=0.3.1&quot;
 whodid changes ./my-cloudtrail-export --agents ./agents.yml --since 7d --out ./weekly-report
