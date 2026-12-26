@@ -45,11 +45,13 @@ synthetic demo report: [sample-report.html](sample-report.html) (also
 
 ## Try the weekly changes view
 
-Run the 7-day window on the synthetic demo trail:
+Run the synthetic demo with a 30-day window (the demo's latest event is 2026-11-21; this matches the sample report's 36.81%, 67 of 182):
 
 ```bash
-whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 7d --out ./demo-week
+whodid changes ./demo/trail.json --agents ./demo/agents.yml --since 30d --out ./demo-week
 ```
+
+The 7-day window on this demo only contains the last 5 events (2 non-human), so it shows 0.00%; use `--since 7d` on your own fresh export.
 
 ## Run it on your export
 
